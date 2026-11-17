@@ -20,6 +20,7 @@ import ImportPanel from "./components/panels/ImportPanel.vue";
 import ExportPanel from "./components/panels/ExportPanel.vue";
 import PostReplayPanel from "./components/panels/PostReplayPanel.vue";
 import LoadingPanel from "./components/panels/LoadingPanel.vue";
+import CloudPanel from "./components/panels/CloudPanel.vue";
 import IbDialog from "./components/panels/IbDialog.vue";
 
 const entries = [
@@ -41,6 +42,7 @@ const entries = [
 	{ title: "Export robot", comp: ExportPanel },
 	{ title: "Post-replay", comp: PostReplayPanel },
 	{ title: "Load / loading", comp: LoadingPanel },
+	{ title: "Cloud browse", comp: CloudPanel },
 	{ title: "Generic dialog (IbDialog)", comp: IbDialog },
 ];
 </script>
@@ -48,7 +50,7 @@ const entries = [
 <template>
 	<UApp>
 		<div class="gallery">
-			<h1 class="gallery-title">IncrediBots 2 — ported UI panels</h1>
+			<h1 class="gallery-title">Botsmith — UI panels</h1>
 			<p class="gallery-note">
 				Every panel below is a Vue port of the original PIXI window. Controls with an
 				orange <span class="ib-todo-badge">⚠ not wired</span> flag still need a GameCore command.

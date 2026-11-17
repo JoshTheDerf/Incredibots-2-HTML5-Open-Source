@@ -1,11 +1,11 @@
-// P2 — IB3 Bomb part (src/Parts/Bomb.ts).
+// Bomb part (src/Parts/Bomb.ts).
 //
 // Covers: native-serialization round-trip (robot codes), the delay-fuse state
-// machine exploding on the exact frame (Bomb.as Update :173-211), the radial
-// blast impulse on a nearby dynamic body (Explode :349-589 against the 2.0.2
-// TestSegment API), trigger-list detonation through the Jaybit dispatcher
+// machine exploding on the exact frame, the radial
+// blast impulse on a nearby dynamic body (Explode against the 2.0.2
+// TestSegment API), trigger-list detonation through the dispatcher
 // (wireTriggers/processTriggers), and explode-on-impact arming
-// (CheckImpactDetonation :268-296 + GameCore's markBombImpact contact hook).
+// (CheckImpactDetonation + GameCore's markBombImpact contact hook).
 
 import { describe, expect, it } from "vitest";
 import { Bomb } from "../src/Parts/Bomb";
@@ -15,7 +15,7 @@ import { TRIGGER_FIRE } from "../src/Parts/partDefaults";
 import { decodeRobot, encodeRobot } from "../src/core/robotSerialization";
 import { coreWithParts, getPart } from "./helpers";
 
-/** A bomb whose fuse starts at play (no impact/trigger gate — Bomb.as:591-594). */
+/** A bomb whose fuse starts at play (no impact/trigger gate). */
 function preArmedBomb(x: number, y: number, rad: number, blast: number, delayMs: number): Bomb {
 	const bomb = new Bomb(x, y, rad, blast);
 	bomb.explodeOnImpact = false;
@@ -26,10 +26,10 @@ function preArmedBomb(x: number, y: number, rad: number, blast: number, delayMs:
 }
 
 describe("Bomb defaults + copy", () => {
-	it("carries the Bomb.as ctor defaults (Bomb.as:88-120 / Util.as BO_* defaults)", () => {
+	it("carries the Bomb ctor defaults", () => {
 		const b = new Bomb(0, 0, 1);
 		expect(b.type).toBe("Bomb");
-		expect(b.blastRadius).toBe(4); // ctor default param (Bomb.as:88)
+		expect(b.blastRadius).toBe(4); // ctor default param
 		expect(b.strength).toBe(10); // Util.BOStrengthDefault
 		expect(b.delay).toBe(2000); // Util.BODelayDefault
 		expect(b.repeat).toBe(0); // Util.BORepeatDefault
@@ -41,11 +41,11 @@ describe("Bomb defaults + copy", () => {
 		expect(b.sensitive).toBe(false);
 		expect(b.deflect).toBe(true);
 		expect(b.triggerList).toBe("");
-		// COLOR_DEFAULT 0xFAFA00 (Bomb.as:22).
-		expect([b.red, b.green, b.blue]).toEqual([250, 250, 0]);
+		// COLOR_DEFAULT: Botsmith red 0xE84848.
+		expect([b.red, b.green, b.blue]).toEqual([232, 72, 72]);
 	});
 
-	it("MakeCopy clones every bomb field (Bomb.as Copy/ApplyProperties :298-325)", () => {
+	it("MakeCopy clones every bomb field", () => {
 		const b = new Bomb(1, 2, 0.8, 7);
 		b.strength = 22;
 		b.delay = 350;
@@ -105,8 +105,8 @@ describe("Bomb serialization round-trip", () => {
 
 describe("Bomb sim — delay fuse", () => {
 	it("a pre-armed bomb explodes on exactly the m_delayInFrames-th frame and blasts a nearby box away", () => {
-		// delay 500ms == 15 frames at the 30fps sim rate (Bomb.as:127 with
-		// Main.frameRate == our two-substep 1/30s frame).
+		// delay 500ms == 15 frames at the 30fps sim rate (two 1/60 s
+		// sub-steps per frame).
 		const bomb = preArmedBomb(0, 0, 1, 6, 500);
 		bomb.isStatic = true;
 		// A dynamic box to the RIGHT of the bomb, inside the blast radius.
@@ -124,7 +124,7 @@ describe("Bomb sim — delay fuse", () => {
 		// The 15th frame: Update sees delayCounter reach 15 -> Explode.
 		core.dispatch({ type: "step", frames: 1 });
 		expect(bomb.IsDestroyed()).toBe(true);
-		expect(bomb.GetShape()).toBeNull(); // body/shape destroyed (Bomb.as:426-455)
+		expect(bomb.GetShape()).toBeNull(); // body/shape destroyed
 		expect(bomb.IsExploding()).toBe(true); // flash timer running
 
 		// The box was pushed AWAY from the bomb (+x, cosine-falloff radial force).
@@ -151,7 +151,7 @@ describe("Bomb sim — delay fuse", () => {
 });
 
 describe("Bomb sim — trigger detonation", () => {
-	it("a wired trigger source contact detonates the bomb through the Jaybit dispatcher", () => {
+	it("a wired trigger source contact detonates the bomb through the trigger dispatcher", () => {
 		// Bomb far from the action; NOT pre-armed (delayAfterImpact left true),
 		// instant fuse once triggered (delay 0, delayAfterTrigger false).
 		const bomb = new Bomb(0, 0, 1, 4);
@@ -199,7 +199,7 @@ describe("Bomb sim — trigger detonation", () => {
 describe("Bomb sim — explode on impact", () => {
 	it("a falling explodeOnImpact bomb detonates shortly after hitting the ground", () => {
 		// Default explodeOnImpact=true; delayAfterImpact=false makes the impact
-		// shortcut the (long) fuse to 2 frames out (Bomb.as:286-289).
+		// shortcut the (long) fuse to 2 frames out.
 		const bomb = new Bomb(0, -3, 0.5, 4);
 		bomb.delayAfterImpact = false;
 		const floor = new Rectangle(-2, 0, 4, 1);

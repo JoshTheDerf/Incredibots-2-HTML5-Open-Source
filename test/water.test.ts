@@ -1,10 +1,10 @@
-// P3 — IB3 water & buoyancy (src/core/waterSystem.ts + the Box2DFlash 2.1a
-// controller backport in src/Box2D/Dynamics/Controllers).
+// Water & buoyancy (src/core/waterSystem.ts + src/core/physics/fluid.ts, run
+// through engine 0's controller hook).
 //
 // Covers: a buoyant box floating up to the surface, buoyant=false opting a
 // part out (it sinks to the ground), water density monotonicity (denser water
 // floats the same box higher), the tide surface-height oscillation
-// (WaterControl tideFunc period = heightOscSpeed ms), and linear drag slowing
+// (tide period = heightOscSpeed ms), and linear drag slowing
 // a submerged moving body relative to a zero-drag baseline.
 //
 // World geometry reminder (+y is DOWN): the default SMALL/LAND sandbox ground
@@ -114,7 +114,7 @@ describe("buoyancy", () => {
 
 describe("tide oscillation", () => {
 	it("the surface offset oscillates with the heightOsc amplitude and heightOscSpeed period", () => {
-		// heightOscSpeed is the period in ms (WaterControl tideFunc: phase =
+		// heightOscSpeed is the period in ms (tide phase =
 		// 2*PI * elapsed_ms / heightOscSpeed) => 2000ms = 60 logical frames.
 		const core = coreWithWater({ heightOsc: 1, heightOscSpeed: 2000 }, box());
 		core.dispatch({ type: "play" });

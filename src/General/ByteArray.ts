@@ -93,7 +93,7 @@ export class ByteArray {
   // AMF reference tables are scoped to ONE top-level readObject (an AMF "message"),
   // matching AS3's native ByteArray which resets its reference context per
   // read/writeObject. readObject recurses for nested values, so this depth counter
-  // lets us reset the three tables only at the OUTERMOST call. See readObject().
+  // lets us reset the three tables only at the OUTERMOST call. See readObject.
   private _amfReadDepth = 0;
 
   public buffer: Buffer;

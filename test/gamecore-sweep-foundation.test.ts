@@ -2,14 +2,14 @@
 //
 // Pins four behaviours ported from the legacy ControllerGame / ColourChangeWindow:
 //   M2  Reset restores the pre-play camera (playButton snapshots savedDrawXOff/YOff
-//       :2776-2777; resetButton restores them :2813-2814).
+//       :2776-2777; resetButton restores them).
 //   M1  playButton refuses to start + shows a dialog when the robot doesn't fit the
 //       starting box (challenge only; :2719-2721,2781). The legacy 750-shape limit
 //       is intentionally REMOVED in this port — any shape count may play.
 //   M6  colourButton(..., makeDefault) sets the default colour used by new parts
 //       (ControllerGameGlobals.defaultR/G/B/O — ControllerGame.ts:4454-4461).
 //   L5  View → "Center on Selection" centres the camera on the selection centroid
-//       (ControllerGame.CenterOnSelected :2542-2564).
+//.
 
 import { describe, expect, it } from "vitest";
 import { GameCore } from "../src/core/GameCore";
@@ -94,7 +94,7 @@ describe("Play validation refuses + emits a message (sweep M1)", () => {
 	});
 
 	it("more than 750 physical shapes still plays (the legacy shape limit is removed)", () => {
-		// 751 circles — count > the old Jaybit limit. Spread them apart so the
+		// 751 circles — count > the old limit. Spread them apart so the
 		// broadphase doesn't overflow its pair pool when the world inits — the
 		// absence of a shape-count guard (not physics capacity) is the subject.
 		const circles: Part[] = [];

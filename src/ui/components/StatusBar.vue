@@ -7,7 +7,7 @@ import { useIsMobile } from "../useIsMobile";
 
 const game = useGameStore();
 
-// Shape counter (Jaybit DropDownMenu shapeCounter, ControllerGame.UpdateShapeCounter
+// Shape counter (DropDownMenu shapeCounter, ControllerGame.UpdateShapeCounter
 // :6512-6519). Comes from the store's shapeCount getter, which delegates to the
 // core's GameCore.getShapeCount (the legacy 750-shape play limit is removed;
 // the count is informational only) and recomputes on every state emit.
@@ -21,7 +21,7 @@ const currentTool = computed(() => game.edit.tool);
 const selectionCount = computed(() => game.edit.selection.length);
 const phase = computed(() => game.sim.phase);
 
-// mm:ss elapsed timer, faithful to MainEditPanel.SetTimer (:657-676): the sim
+// mm:ss elapsed timer, faithful to MainEditPanel.SetTimer: the sim
 // runs at 30 fps, so minutes = floor(frame / 1800), seconds = floor(rem / 30),
 // clamped to 59:59 at 108000 frames. Shown only while running/paused.
 const running = computed(() => phase.value !== "editing");

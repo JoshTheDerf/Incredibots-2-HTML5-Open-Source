@@ -76,7 +76,7 @@ function advance(): void {
 }
 
 .ok-btn {
-	width: 70px;
+	min-width: 70px;
 }
 
 .nav-btn {

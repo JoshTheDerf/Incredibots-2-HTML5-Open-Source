@@ -1,4 +1,4 @@
-// Polygon CREATE command — the new IB2/Jaybit editor polygon-draw tool.
+// Polygon CREATE command — the new IB2/editor polygon-draw tool.
 //
 // The multi-click gesture (GameCanvas newPolygon) accumulates an ordered, convex
 // vertex ring and dispatches `createPolygon`. This pins GameCore's handling of
@@ -6,10 +6,9 @@
 // area, selects it, reverts to the Select tool, is undoable through the normal
 // history path, and rejects degenerate (non-convex / too-few-vertex) rings.
 //
-// IB3 v0.00.33b has no interactive polygon draw tool (polygons only arrive via
-// import/copy — PolygonPart.as), so there's no legacy behaviour to characterize;
-// this is a faithful new gesture whose CORE contract is tested here (the pointer
-// gesture itself is covered by typecheck + vite build).
+// This is a new gesture with no legacy behaviour to characterize; its CORE
+// contract is tested here (the pointer gesture itself is covered by typecheck +
+// vite build).
 
 import { describe, expect, it } from "vitest";
 import { GameCore } from "../src/core/GameCore";

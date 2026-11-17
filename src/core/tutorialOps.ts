@@ -7,6 +7,7 @@
 // docs/PORT-SPEC-tutorials-replays.md §A and src/core/tutorials.ts.
 
 import type { CoreInternals } from "./coreInternals";
+import { applyViewportZoom } from "./cameraOps";
 import { buildTerrainParts, computeBounds } from "./sandboxEnvironment";
 import { resetSessionForLoad } from "./simRuntime";
 import { createTutorialMachine, getTutorialSetup, tutorialLevel } from "./tutorials";
@@ -62,11 +63,19 @@ export function handleLoadTutorial(core: CoreInternals, levelIndex: number): voi
 		// other tutorial's framing — land on-screen exactly as the original did.
 		core.state = {
 			...core.state,
-			camera: {
-				...core.state.camera,
-				offsetX: cam.drawXOff + LEGACY_STAGE_WIDTH / 2,
-				offsetY: cam.drawYOff + LEGACY_STAGE_HEIGHT / 2,
-			},
+			// Fit the tutorial's authored (reference-zoom) framing to the current
+			// canvas — same default-zoom fit as a fresh sandbox — so tutorials aren't
+			// "zoomed out" on a large display. The fit scales scale+offset uniformly,
+			// so the world point at the view centre (the framing the drawXOff/drawYOff
+			// were authored for) is preserved (cameraOps.applyViewportZoom).
+			camera: applyViewportZoom(
+				{
+					scale: core.state.camera.scale,
+					offsetX: cam.drawXOff + LEGACY_STAGE_WIDTH / 2,
+					offsetY: cam.drawYOff + LEGACY_STAGE_HEIGHT / 2,
+				},
+				core.viewport,
+			),
 		};
 	}
 

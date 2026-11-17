@@ -5,9 +5,8 @@ import { getPhysicsBackend } from "./partGlobals"
 import { ShapePart } from "./ShapePart"
 
 /**
- * A convex polygon ShapePart backed by a single b2PolygonShape — the direct
- * IB2/Jaybit target for IB3 PolygonPart (ib3-decompiled/scripts/Parts/PolygonPart.as)
- * and non-rectangular IB3 "Rectangle" quads. It generalizes Triangle.ts (a fixed
+ * A polygon ShapePart (also the import target for IncrediBots 3 polygons and
+ * non-rectangular "Rectangle" quads). It generalizes Triangle.ts (a fixed
  * 3-vertex polygon) to an ordered N-vertex list, 3..b2_maxPolygonVertices (8).
  *
  * Vertex convention mirrors Triangle EXACTLY (Triangle.ts:27-42, :67-80): the
@@ -21,11 +20,11 @@ import { ShapePart } from "./ShapePart"
 export class Polygon extends ShapePart {
   /** Ordered baseline (angle-0) world-space vertices; wound CCW-in-math like Triangle. */
   public vertices: b2Vec2[];
-  /** Resize baseline, captured by PrepareForResizing (mirrors PolygonPart.as:219-247). */
+  /** Resize baseline, captured by PrepareForResizing. */
   public initVertices!: b2Vec2[];
 
-  public static MIN_SIDE_LENGTH: number = 0.1; // PolygonPart.as:14
-  public static MAX_SIDE_LENGTH: number = 10.0; // PolygonPart.as:12
+  public static MIN_SIDE_LENGTH: number = 0.1; // same limits as Triangle
+  public static MAX_SIDE_LENGTH: number = 10.0;
   /**
    * Hard cap for a SINGLE convex b2PolygonShape (b2_maxPolygonVertices == 8).
    * A Polygon with more verts than this — or a concave one — is backed by
@@ -138,8 +137,7 @@ export class Polygon extends ShapePart {
    * (CCW-in-math) vertices — Triangle.SwapVertices (Triangle.ts:44-57) and
    * Rectangle.GetVertices (Rectangle.ts:53-67) both produce a POSITIVE signed
    * (shoelace) area. We generalize that to N verts: if the signed area is
-   * negative, reverse. Equivalent in intent to PolygonPart.CheckVertices
-   * (PolygonPart.as:267-279), which reverses on the wrong turn direction.
+   * negative, reverse.
    */
   public CheckVertices(): void {
     if (this.SignedArea() < 0) {
@@ -173,14 +171,14 @@ export class Polygon extends ShapePart {
   }
 
   public GetArea(): number {
-    // Shoelace (PolygonPart.GetArea :132-143). Winding-normalized in the ctor, so
+    // Shoelace. Winding-normalized in the ctor, so
     // this is positive; abs() guards resize/mirror transients.
     return Math.abs(this.SignedArea());
   }
 
   /**
    * Baseline vertices rotated around the centre by `angle` (verbatim generalization
-   * of Triangle.GetVertices :67-80 from 3 to N verts).
+   * of Triangle.GetVertices from 3 to N verts).
    */
   public GetVertices(): Array<any> {
     var verts: Array<any> = new Array(this.vertices.length);
@@ -323,10 +321,8 @@ export class Polygon extends ShapePart {
   }
 
   /**
-   * Point-in-polygon test on the rotated verts. IB3/PolygonPart.InsidePart
-   * (:97-130) used a convex "all edges on one side" test; a Polygon can now be
-   * CONCAVE (see Init), so this uses even-odd ray casting instead — correct for
-   * any simple polygon and identical in result for convex ones. `scale` is kept
+   * Point-in-polygon test on the rotated verts. A Polygon can be CONCAVE (see
+   * Init), so this uses even-odd ray casting — correct for any simple polygon. `scale` is kept
    * for the ShapePart signature (unused; the test is scale-invariant).
    */
   public InsideShape(xVal: number, yVal: number, scale: number): boolean {
@@ -384,7 +380,7 @@ export class Polygon extends ShapePart {
     poly.outline = this.outline;
     poly.terrain = this.terrain;
     poly.undragable = this.undragable;
-    this.CopyJaybitFieldsTo(poly);
+    this.CopyExtendedFieldsTo(poly);
     return poly;
   }
 
@@ -403,7 +399,7 @@ export class Polygon extends ShapePart {
     } else {
       var bd = new b2BodyDef();
       bd.position.Set(this.centerX, this.centerY);
-      // IB3 fixedRotation locks body angle (IB3 ShapePart.MakeBody :238).
+      // fixedRotation locks body angle.
       bd.fixedRotation = this.fixedRotation;
       if (this.isEditable) {
         var hasJoints: boolean = false;
@@ -521,7 +517,7 @@ export class Polygon extends ShapePart {
     if (this.centerX >= boxX && this.centerX <= boxX + boxW && this.centerY >= boxY && this.centerY <= boxY + boxH) {
       return true;
     }
-    // Port of PolygonPart.IntersectsBox :66-95 (edges vs. the 4 box sides).
+    // Any polygon edge crossing one of the 4 box sides.
     // Dense ring so a curved edge crossing the box is detected; == GetVertices()
     // for a straight polygon.
     var verts: Array<any> = this.GetTessellatedVertices();
@@ -540,7 +536,7 @@ export class Polygon extends ShapePart {
   }
 
   public PrepareForResizing(): void {
-    // Baseline verts relative to the centre (PolygonPart.PrepareForResizing :219-247);
+    // Baseline verts relative to the centre;
     // handleResizeApply scales these around the pivot.
     this.initVertices = this.vertices.map((v) => new b2Vec2(v.x - this.centerX, v.y - this.centerY));
     // Handles are offsets (translation-invariant); capture them so the resize
@@ -566,7 +562,7 @@ export class Polygon extends ShapePart {
   }
 
   /**
-   * Convexity test for a candidate vertex list — used by the IB3 importer to
+   * Convexity test for a candidate vertex list — used by the importer to
    * decide direct-import vs. triangulation fallback. b2PolygonShape does NOT
    * validate convexity (its asserts are compiled out), so a concave list would
    * simulate incorrectly; callers must gate on this. Winding-agnostic: every

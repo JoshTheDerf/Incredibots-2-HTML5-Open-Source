@@ -6,6 +6,7 @@
 import { computed } from "vue";
 import { useGameStore } from "../../gameStore";
 import { keyToLabel, labelToKey } from "../../keyLabels";
+import KeyField from "./KeyField.vue";
 
 const game = useGameStore();
 const sel = computed(() => game.edit.selectedPart);
@@ -31,12 +32,12 @@ const autoOn = computed({
 	get: () => sel.value?.autoOn ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setThrusterAutoOn", partIds: ids.value, value: v }),
 });
-// IB3 Thrusters.enableKey — whether the thrust key fires the thruster.
+// Thrusters.enableKey — whether the thrust key fires the thruster.
 const enableKey = computed({
 	get: () => sel.value?.enableKey ?? true,
 	set: (v: boolean) => game.dispatch({ type: "setThrusterEnableKey", partIds: ids.value, value: v }),
 });
-// IB3 superset: show the thruster graphic during sim / scale it with zoom.
+// Show the thruster graphic during sim / scale it with zoom.
 const visualInSim = computed({
 	get: () => sel.value?.visualInSim ?? true,
 	set: (v: boolean) => game.dispatch({ type: "setVisualInSim", partIds: ids.value, value: v }),
@@ -57,7 +58,7 @@ const scaleToZoom = computed({
 		</UFormField>
 
 		<UFormField label="Activate:" class="field">
-			<UInput v-model="thrustKey" size="xs" class="key-input" />
+			<KeyField v-model="thrustKey" />
 		</UFormField>
 
 		<div class="checkboxes">

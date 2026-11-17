@@ -24,18 +24,24 @@ export class b2Settings
 
 	public static b2_pi:number = Math.PI;
 
-	public static useRestitution:number = 0;
+	// --- Local modification: selectable restitution mixing. ---
+	// Upstream 2.1a always mixes two fixtures' restitutions by taking the larger.
+	// The game lets each sandbox pick the mixing rule instead; the mode numbers
+	// are stored in save files (SandboxSettings.restitutionType), so they must
+	// not be renumbered.
+	public static restitutionMixMode:number = 0;
 
+	/** max(a, b) — the upstream rule. */
 	public static RES_HIGHEST:number = 0;
-
+	/** Arithmetic mean. */
 	public static RES_AVERAGE:number = 1;
-
+	/** Product, scaled up by 1.35 so bouncy pairs stay bouncy. */
 	public static RES_PRODUCT:number = 2;
-
+	/** Geometric mean. */
 	public static RES_SQRT:number = 3;
-
+	/** Lower value plus the difference weighted by sin(PI * lower). */
 	public static RES_SIN:number = 4;
-
+	/** Geometric mean of the arithmetic and geometric means. */
 	public static RES_SQRTAVG:number = 5;
 
 	public static b2_maxManifoldPoints:number = 2;
@@ -85,29 +91,25 @@ export class b2Settings
 
 	public static b2MixRestitution(restitution1:number, restitution2:number) : number
 	{
-		var min:number = NaN;
-		if(b2Settings.useRestitution == b2Settings.RES_AVERAGE)
+		const a = restitution1;
+		const b = restitution2;
+		switch (b2Settings.restitutionMixMode)
 		{
-			return (restitution1 + restitution2) / 2;
+			case b2Settings.RES_AVERAGE:
+				return (a + b) / 2;
+			case b2Settings.RES_PRODUCT:
+				return a * b * 1.35;
+			case b2Settings.RES_SQRT:
+				return Math.sqrt(a * b);
+			case b2Settings.RES_SIN: {
+				const lower = Math.min(a, b);
+				return lower + Math.abs(a - b) * Math.sin(lower * Math.PI);
+			}
+			case b2Settings.RES_SQRTAVG:
+				return Math.sqrt(((a + b) / 2) * Math.sqrt(a * b));
+			default:
+				return Math.max(a, b);
 		}
-		if(b2Settings.useRestitution == b2Settings.RES_PRODUCT)
-		{
-			return restitution1 * restitution2 / (40 / 54);
-		}
-		if(b2Settings.useRestitution == b2Settings.RES_SQRT)
-		{
-			return Math.sqrt(restitution1 * restitution2);
-		}
-		if(b2Settings.useRestitution == b2Settings.RES_SIN)
-		{
-			min = restitution1 < restitution2 ? restitution1 : restitution2;
-			return Math.sin(min * b2Settings.b2_pi) * Math.abs(restitution1 - restitution2) + min;
-		}
-		if(b2Settings.useRestitution == b2Settings.RES_SQRTAVG)
-		{
-			return Math.sqrt((restitution1 + restitution2) / 2 * Math.sqrt(restitution1 * restitution2));
-		}
-		return restitution1 > restitution2 ? restitution1 : restitution2;
 	}
 
 	public static b2Assert(a:boolean) : void

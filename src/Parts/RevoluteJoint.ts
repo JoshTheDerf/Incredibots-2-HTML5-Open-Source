@@ -24,9 +24,8 @@ export class RevoluteJoint extends JointPart {
   public isStiff: boolean;
   public autoCW: boolean;
   public autoCCW: boolean;
-  // IB3 per-direction key enable (IB3 RotatingJoint.as:37-39, both default
-  // true :62-63): a motor key only registers when its direction is enabled
-  // (KeyInput :159-168). Persisted optional-guarded (absent -> true).
+  // Per-direction key enable (both default true): a motor key only registers
+  // when its direction is enabled. Persisted optional-guarded (absent -> true).
   public enableKeyCW: boolean = true;
   public enableKeyCCW: boolean = true;
 
@@ -34,7 +33,7 @@ export class RevoluteJoint extends JointPart {
   private isKeyDown2: boolean = false;
   private wasKeyDown1: boolean = false;
   private wasKeyDown2: boolean = false;
-  // Runtime trigger-driven motor flags (Jaybit RevoluteJoint.as:22/:36; NOT
+  // Runtime trigger-driven motor flags (NOT
   // persisted). Recomputed by DetermineTriggered from the touch counters.
   private triggerMotorCW: boolean = false;
   private triggerMotorCCW: boolean = false;
@@ -102,8 +101,7 @@ export class RevoluteJoint extends JointPart {
 
   /**
    * TRIGGER_DESTROY (add only) destroys the b2 joint; ROTATECW/CCW count
-   * touches into the two counters then recompute the motor flags (Jaybit
-   * RevoluteJoint.as:82-117).
+   * touches into the two counters then recompute the motor flags.
    */
   public DoTriggerAction(action: number, world: b2World | null = null, isAdd: boolean = true): boolean {
     if (action == TRIGGER_NONE) return false;
@@ -123,7 +121,7 @@ export class RevoluteJoint extends JointPart {
   }
 
   /**
-   * Recompute the trigger motor flags (Jaybit RevoluteJoint.as:155-170).
+   * Recompute the trigger motor flags.
    * FAITHFUL QUIRK (port bug-for-bug for replay fidelity): the `>`/`<`
    * branches set one flag true WITHOUT clearing the other — only equality
    * clears both. E.g. touches 2/1 then 2/3 leaves BOTH flags true, and
@@ -143,7 +141,7 @@ export class RevoluteJoint extends JointPart {
   public Init(world: b2World, body: b2Body | null = null): void {
     if (this.isInitted || !this.part1.isInitted || !this.part2.isInitted) return;
     super.Init(world);
-    // Per-play trigger runtime reset (Jaybit RevoluteJoint.as Init :279-282).
+    // Per-play trigger runtime reset.
     this.triggerTouches = 0;
     this.triggerTouches_2 = 0;
     this.triggerMotorCW = false;
@@ -200,7 +198,7 @@ export class RevoluteJoint extends JointPart {
     }
   }
 
-  /** Drive the motor clockwise (Jaybit RevoluteJoint.MotorCW; CE-FIX unclamped values kept). */
+  /** Drive the motor clockwise (unclamped values kept, as the CE fix). */
   private MotorCW(joint: b2RevoluteJoint): void {
     //CE PROBLEM
     //joint.SetMotorSpeed(Math.max(1, Math.min(30, motorSpeed)));
@@ -220,7 +218,7 @@ export class RevoluteJoint extends JointPart {
     }
   }
 
-  /** Drive the motor counter-clockwise (Jaybit RevoluteJoint.MotorCCW). */
+  /** Drive the motor counter-clockwise . */
   private MotorCCW(joint: b2RevoluteJoint): void {
     //CE PROBLEM
     //joint.SetMotorSpeed(-Math.max(1, Math.min(30, motorSpeed)));
@@ -241,8 +239,8 @@ export class RevoluteJoint extends JointPart {
   }
 
   /**
-   * Per-frame motor drive with the Jaybit "activation priorities" merge
-   * (RevoluteJoint.as Update :187-228): player key OVERRIDES an opposing
+   * Per-frame motor drive with the "activation priorities" merge:
+   * player key OVERRIDES an opposing
    * trigger; a trigger overrides auto-spin (auto only runs when neither key
    * nor opposing trigger is active). The stiff-hold bookkeeping
    * (wasKeyDown1/2) includes the trigger flags.
@@ -295,7 +293,7 @@ export class RevoluteJoint extends JointPart {
   }
 
   public KeyInput(key: number, up: boolean, replay: boolean): void {
-    // IB3 RotatingJoint.KeyInput (:159-168): a direction key only registers
+    // A direction key only registers
     // while its enable flag is set. isKeyDown1 == CW, isKeyDown2 == CCW.
     if (this.enableKeyCW && key == this.motorCWKey) this.isKeyDown1 = !up;
     if (this.enableKeyCCW && key == this.motorCCWKey) this.isKeyDown2 = !up;

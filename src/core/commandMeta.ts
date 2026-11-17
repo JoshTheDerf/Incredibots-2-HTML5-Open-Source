@@ -84,6 +84,7 @@ export const COMMAND_META: Record<Command["type"], CommandMeta> = {
 	movePartsToBack: EDIT,
 	// Part properties.
 	setColour: EDIT,
+	previewColours: SIM_BLOCKED,
 	setDensity: EDIT,
 	setFragility: EDIT,
 	setFriction: EDIT,
@@ -98,6 +99,7 @@ export const COMMAND_META: Record<Command["type"], CommandMeta> = {
 	setBorderOpacity: EDIT,
 	setVisualInSim: EDIT,
 	setScaleToZoom: EDIT,
+	setPartCosmetic: EDIT,
 	setFixedRotation: EDIT,
 	setOutline: EDIT,
 	setOutlineBehind: EDIT,
@@ -141,6 +143,7 @@ export const COMMAND_META: Record<Command["type"], CommandMeta> = {
 	centerOnSelection: FREE,
 	panCamera: FREE,
 	zoomCamera: FREE,
+	setViewport: FREE,
 	// Selection.
 	select: FREE,
 	clearSelection: FREE,

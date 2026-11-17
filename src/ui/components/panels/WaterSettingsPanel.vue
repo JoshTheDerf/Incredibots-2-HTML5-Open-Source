@@ -1,26 +1,13 @@
 <script setup lang="ts">
-// Visual + behavioural port of IB3's Gui/WaterWindow.as (v0.00.33b): the sandbox
-// water-settings dialog. "Ok" dispatches the GameCore `setSandboxSettings`
-// command with a fully-populated `water` slice (WaterState) and the current
-// non-water sandbox fields passed through unchanged — matching
-// WaterWindow.okButtonPressed (:371), which writes back onto the shared
-// SandboxSettings. Like gravity, water takes effect on the NEXT play
-// (WaterSystem is built at world creation — Command.ts:246-252).
+// Sandbox water-settings dialog. "Ok" dispatches the GameCore
+// `setSandboxSettings` command with a fully-populated `water` slice
+// (WaterState), passing the current non-water sandbox fields through
+// unchanged. Like gravity, water takes effect on the NEXT play (WaterSystem is
+// built at world creation).
 //
 // Frame/field styling mirrors the sibling SandboxSettingsPanel.vue (ib-panel +
-// panelFrameCream, field-row layout, IbButton actions).
-//
-// FIDELITY NOTE — two controls here are NOT in the shipped WaterWindow.as, which
-// only exposes tide-oriented settings (Enabled, Density, Linear/Angular Drag,
-// Base Height, Height Osc., Osc Duration, colour combo + R/G/B/A):
-//   * Water Type (Tide/Wave) — the ported core (waterSystem.ts) builds a
-//     b2TideController or b2WaveController from WaterState.type, but the shipped
-//     window has no type widget; exposed here so wave water is reachable.
-//   * Tilt Osc. / Tilt Duration — WaterControl's normalXFunc tilt oscillation
-//     (tiltOsc/tiltOscSpeed) exists in the model but has no window widget;
-//     exposed here so surface tilt is reachable.
-// Everything else is a line-for-line port of the WaterWindow controls, ranges,
-// labels, sanitizers, and enable/disable behaviour (cited inline).
+// panelFrameCream, field-row layout, IbButton actions). Value limits, defaults
+// and sanitizers live in ../../waterPresets.ts.
 import { computed, ref } from "vue";
 import { useGameStore } from "../../gameStore";
 import type { WaterState } from "../../../core/waterSystem";
@@ -29,12 +16,12 @@ import { frameTextures } from "../../assets";
 import {
 	WATER_COLOR_LABELS,
 	WATER_PRE_COLORS,
-	WC_ANGULAR_MAX,
-	WC_ANGULAR_MIN,
-	WC_DENSITY_MAX,
-	WC_DENSITY_MIN,
-	WC_LINEAR_MAX,
-	WC_LINEAR_MIN,
+	WATER_ANGULAR_DRAG_MAX,
+	WATER_ANGULAR_DRAG_MIN,
+	WATER_DENSITY_MAX,
+	WATER_DENSITY_MIN,
+	WATER_LINEAR_DRAG_MAX,
+	WATER_LINEAR_DRAG_MIN,
 	blueFromHex,
 	clamp,
 	clampByte,
@@ -59,46 +46,45 @@ const emit = defineEmits<{
 	(e: "cancel"): void;
 }>();
 
-// --- state, seeded from the current sandbox water settings (WaterWindow ctor
-// reads sandboxSettings.waterXxx into each widget, :85-364). ---
+// --- state, seeded from the current sandbox water settings. ---
 const sb = game.state.sandbox;
 const w = sb.water;
 
 const enabled = ref<boolean>(w.enabled);
-// Type (tide 0 / wave 1) — see FIDELITY NOTE. SandboxSettings.WATER_TYPE_*.
+// Type (tide 0 / wave 1) — SandboxSettings.WATER_TYPE_*.
 const typeLabels = ["Tide", "Wave"];
 const typeLabel = ref<string>(typeLabels[w.type] ?? typeLabels[0]);
 
-// Slider-backed numerics (WaterWindow density/linearDrag/angularDrag sliders,
-// clamped live to the WC_* ranges). Kept as numbers; the paired input mirrors.
-const density = ref<number>(clamp(w.density, WC_DENSITY_MIN, WC_DENSITY_MAX));
-const linearDrag = ref<number>(clamp(w.linearDrag, WC_LINEAR_MIN, WC_LINEAR_MAX));
-const angularDrag = ref<number>(clamp(w.angularDrag, WC_ANGULAR_MIN, WC_ANGULAR_MAX));
+// Slider-backed numerics, clamped live to their ranges. Kept as numbers; the
+// paired input mirrors the slider.
+const density = ref<number>(clamp(w.density, WATER_DENSITY_MIN, WATER_DENSITY_MAX));
+const linearDrag = ref<number>(clamp(w.linearDrag, WATER_LINEAR_DRAG_MIN, WATER_LINEAR_DRAG_MAX));
+const angularDrag = ref<number>(clamp(w.angularDrag, WATER_ANGULAR_DRAG_MIN, WATER_ANGULAR_DRAG_MAX));
 
-// Text-input numerics (sanitized on Okay, mirroring the FOCUS_OUT sanitizers).
+// Text-input numerics (sanitized on Ok).
 const height = ref<number>(w.height);
 const heightOsc = ref<number>(w.heightOsc);
 const heightOscSpeed = ref<number>(w.heightOscSpeed);
 const tiltOsc = ref<number>(w.tiltOsc);
 const tiltOscSpeed = ref<number>(w.tiltOscSpeed);
 
-// Colour: R/G/B derived from waterColor + separate opacity/alpha (WaterWindow
-// :293-364 seeds waterR/G/B from Util.GetXFromHex(waterColor), waterA from
-// waterOpacity). Presets set R/G/B; manual R/G/B edits re-derive the combo.
+// Colour: R/G/B unpacked from waterColor, plus a separate opacity. Presets set
+// R/G/B; manual R/G/B edits re-derive the combo.
 const redValue = ref<number>(redFromHex(w.color));
 const greenValue = ref<number>(greenFromHex(w.color));
 const blueValue = ref<number>(blueFromHex(w.color));
 const alphaValue = ref<number>(clampByte(w.opacity));
 
-// The combo label tracks the current R/G/B (WaterWindow.SetColorBoxIndex, :604):
-// selecting a preset writes R/G/B; editing R/G/B re-selects the matching preset
-// or "--". Selecting "--" zeroes R/G/B (colorComboChanged -> PRE_COLORS[0] = 0).
+// The combo label tracks the current R/G/B: selecting a preset writes R/G/B;
+// editing R/G/B re-selects the matching preset or "Custom". Selecting "Custom"
+// leaves the colour as it is.
 const currentColor = computed(() => hexColor(redValue.value, greenValue.value, blueValue.value));
 const colorLabel = computed<string>({
 	get: () => WATER_COLOR_LABELS[presetIndexForColor(currentColor.value)],
 	set: (label: string) => {
 		const idx = WATER_COLOR_LABELS.indexOf(label);
-		const preset = WATER_PRE_COLORS[idx < 0 ? 0 : idx];
+		if (idx <= 0) return;
+		const preset = WATER_PRE_COLORS[idx];
 		redValue.value = redFromHex(preset);
 		greenValue.value = greenFromHex(preset);
 		blueValue.value = blueFromHex(preset);
@@ -106,18 +92,18 @@ const colorLabel = computed<string>({
 });
 
 function setDensity(v: number | number[] | undefined): void {
-	density.value = clamp(Number(Array.isArray(v) ? v[0] : v), WC_DENSITY_MIN, WC_DENSITY_MAX);
+	density.value = clamp(Number(Array.isArray(v) ? v[0] : v), WATER_DENSITY_MIN, WATER_DENSITY_MAX);
 }
 function setLinearDrag(v: number | number[] | undefined): void {
-	linearDrag.value = clamp(Number(Array.isArray(v) ? v[0] : v), WC_LINEAR_MIN, WC_LINEAR_MAX);
+	linearDrag.value = clamp(Number(Array.isArray(v) ? v[0] : v), WATER_LINEAR_DRAG_MIN, WATER_LINEAR_DRAG_MAX);
 }
 function setAngularDrag(v: number | number[] | undefined): void {
-	angularDrag.value = clamp(Number(Array.isArray(v) ? v[0] : v), WC_ANGULAR_MIN, WC_ANGULAR_MAX);
+	angularDrag.value = clamp(Number(Array.isArray(v) ? v[0] : v), WATER_ANGULAR_DRAG_MIN, WATER_ANGULAR_DRAG_MAX);
 }
 
 function onOk(): void {
-	// Faithful port of WaterWindow.okButtonPressed (:371): sanitize every field
-	// back to its WC_* range/default, pack R/G/B into waterColor, and apply.
+	// Sanitize every field back into its range (or default), pack R/G/B into
+	// the colour, and apply.
 	const water: WaterState = {
 		enabled: enabled.value,
 		type: Math.max(0, typeLabels.indexOf(typeLabel.value)),
@@ -133,8 +119,7 @@ function onOk(): void {
 		opacity: clampByte(alphaValue.value),
 	};
 	// Pass the current non-water sandbox fields through unchanged — the command
-	// requires them and replaces only the water slice (Command.ts:246, GameCore
-	// handleSetSandboxSettings :3745 water = command.water ?? current).
+	// requires them and replaces only the water slice.
 	game.dispatch({
 		type: "setSandboxSettings",
 		gravity: sb.gravity,
@@ -164,7 +149,6 @@ function onCancel(): void {
 				<UCheckbox v-model="enabled" label="Enabled" />
 			</div>
 
-			<!-- FIDELITY NOTE (script): not in shipped WaterWindow.as. -->
 			<div class="field-row">
 				<label class="field-label" for="water-type">Type:</label>
 				<USelect id="water-type" v-model="typeLabel" :items="typeLabels" size="sm" :disabled="!enabled" />
@@ -174,8 +158,8 @@ function onCancel(): void {
 				<label class="field-label">Density:</label>
 				<USlider
 					:model-value="density"
-					:min="WC_DENSITY_MIN"
-					:max="WC_DENSITY_MAX"
+					:min="WATER_DENSITY_MIN"
+					:max="WATER_DENSITY_MAX"
 					:step="0.1"
 					size="sm"
 					class="s-slider"
@@ -196,8 +180,8 @@ function onCancel(): void {
 				<label class="field-label">Linear Drag:</label>
 				<USlider
 					:model-value="linearDrag"
-					:min="WC_LINEAR_MIN"
-					:max="WC_LINEAR_MAX"
+					:min="WATER_LINEAR_DRAG_MIN"
+					:max="WATER_LINEAR_DRAG_MAX"
 					:step="0.1"
 					size="sm"
 					class="s-slider"
@@ -218,8 +202,8 @@ function onCancel(): void {
 				<label class="field-label">Angular Drag:</label>
 				<USlider
 					:model-value="angularDrag"
-					:min="WC_ANGULAR_MIN"
-					:max="WC_ANGULAR_MAX"
+					:min="WATER_ANGULAR_DRAG_MIN"
+					:max="WATER_ANGULAR_DRAG_MAX"
 					:step="0.1"
 					size="sm"
 					class="s-slider"
@@ -275,7 +259,6 @@ function onCancel(): void {
 				/>
 			</div>
 
-			<!-- FIDELITY NOTE (script): tilt oscillation not in shipped WaterWindow.as. -->
 			<div class="field-row">
 				<label class="field-label" for="water-tosc">Tilt Osc.:</label>
 				<UInput

@@ -117,11 +117,9 @@ function drawFrame(): void {
 	const w = container.value?.clientWidth || app.renderer.width / app.renderer.resolution;
 	const h = container.value?.clientHeight || app.renderer.height / app.renderer.resolution;
 
-	// Editing-phase fast camera pan (ControllerGame.as:6795-6835). Per frame while
-	// an arrow key is held: base 10 px/frame, Ctrl = 30 (3x). NOTE: shipped Jaybit
-	// had a decompiled quirk where LEFT panned 30 but RIGHT/UP/DOWN panned 40 (an
-	// unconditional +10 with no `else`); we port the clear INTENT — a uniform 30 with
-	// Ctrl. panCamera subtracts the screen delta from camera.offset (content follows),
+	// Editing-phase fast camera pan. Per frame while
+	// an arrow key is held: base 10 px/frame, Ctrl = 30 (3x) in every direction.
+	// panCamera subtracts the screen delta from camera.offset (content follows),
 	// so LEFT/UP use +step and RIGHT/DOWN use -step to scroll the view that way.
 	if (state.sim.phase === "editing" && heldArrows.size > 0) {
 		const step = mods.ctrl ? 30 : 10;
@@ -163,7 +161,7 @@ function drawFrame(): void {
 			const c = interpolator.worldCenter(body, alpha);
 			const nx = c.x * camera.scale;
 			const ny = c.y * camera.scale;
-			// NaN guard mirrors GameCore.handleCamera (:3183).
+			// NaN guard mirrors GameCore.handleCamera.
 			if (!isNaN(nx) && !isNaN(ny)) camera = { ...camera, offsetX: nx, offsetY: ny };
 		}
 	}
@@ -176,10 +174,38 @@ function drawFrame(): void {
 	pointer.drawGesturePreviews();
 }
 
+/** Cancel the native context menu so a right-button drag pans instead. */
+function onContextMenu(event: MouseEvent): void {
+	event.preventDefault();
+}
+
+/**
+ * Suppress the middle-button default (autoscroll on Firefox/Windows, "open in new
+ * tab" elsewhere) so a MIDDLE-button drag pans the view cleanly. pointerdown's
+ * preventDefault doesn't stop autoscroll in Firefox — it keys off the raw
+ * mousedown — so we cancel that here too. Left/right are untouched.
+ */
+function onMouseDownAux(event: MouseEvent): void {
+	if (event.button === 1) event.preventDefault();
+}
+
+// Report the exact canvas size to the core so the NEXT session's default-zoom fit
+// (newSandbox / loadTutorial) frames the world like the original 800x600 stage did
+// instead of reading as "zoomed out" on a large display. setViewport never moves
+// the current camera, so refreshing it on resize can't fight the user's pan/zoom.
+let resizeObserver: ResizeObserver | null = null;
+function reportViewport(): void {
+	const el = container.value;
+	if (!el) return;
+	const w = el.clientWidth;
+	const h = el.clientHeight;
+	if (w > 0 && h > 0) game.dispatch({ type: "setViewport", w, h });
+}
+
 onMounted(async () => {
 	// Build the pixi Application + renderer layers inside the container and start
 	// the per-frame ticker. No-ops (leaving stack.app null) if the component was
-	// torn down while Application.init() was awaiting.
+	// torn down while Application.init was awaiting.
 	await stack.init(drawFrame);
 	if (!stack.app || !container.value) return;
 
@@ -187,6 +213,15 @@ onMounted(async () => {
 	container.value.addEventListener("pointermove", pointer.onPointerMove);
 	container.value.addEventListener("pointerup", pointer.onPointerUp);
 	container.value.addEventListener("pointercancel", pointer.onPointerUp);
+	// Suppress the browser context menu over the canvas so a RIGHT-button drag can
+	// pan the view (useCanvasPointer treats middle/right-drag as a world pan) without
+	// the menu popping up on release.
+	container.value.addEventListener("contextmenu", onContextMenu);
+	container.value.addEventListener("mousedown", onMouseDownAux);
+	// Keep the core's viewport in sync with the exact canvas size (mount + resize).
+	reportViewport();
+	resizeObserver = new ResizeObserver(reportViewport);
+	resizeObserver.observe(container.value);
 	// Live keyboard control during the running sim. Bound on window (like the
 	// legacy global Input listeners) so the robot is drivable without the canvas
 	// having to hold focus; the handlers no-op unless the sim is running.
@@ -203,10 +238,14 @@ onBeforeUnmount(() => {
 		container.value.removeEventListener("pointermove", pointer.onPointerMove);
 		container.value.removeEventListener("pointerup", pointer.onPointerUp);
 		container.value.removeEventListener("pointercancel", pointer.onPointerUp);
+		container.value.removeEventListener("contextmenu", onContextMenu);
+		container.value.removeEventListener("mousedown", onMouseDownAux);
 	}
 	window.removeEventListener("keydown", keyboard.onKeyDown);
 	window.removeEventListener("keyup", keyboard.onKeyUp);
 	window.removeEventListener("blur", keyboard.onWindowBlur);
+	resizeObserver?.disconnect();
+	resizeObserver = null;
 	stack.destroy();
 });
 </script>

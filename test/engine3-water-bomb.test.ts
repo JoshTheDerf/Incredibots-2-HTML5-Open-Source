@@ -7,7 +7,7 @@
 // beforeAll (E3-1/E3-2 pattern).
 //
 // v3 has NO controller framework, so the water forces are applied MANUALLY in
-// Box2D3Backend.step (ported b2BuoyancyController/b2TideController math). Numbers
+// Box2D3Backend.step (the shared core/physics/fluid.ts model). Numbers
 // need NOT match engines 0/1 (different solver) — assertions are the qualitative
 // water behaviours + a stable, cross-engine bomb blast.
 
@@ -79,7 +79,7 @@ function box(density = 15): Rectangle {
 	return r;
 }
 
-/** A bomb whose fuse starts at play (no impact/trigger gate — Bomb.as:591-594). */
+/** A bomb whose fuse starts at play (no impact/trigger gate). */
 function preArmedBomb(x: number, y: number, rad: number, blast: number, delayMs: number): Bomb {
 	const bomb = new Bomb(x, y, rad, blast);
 	bomb.explodeOnImpact = false;
@@ -134,7 +134,7 @@ describe("engine 2 (Box2D v3) water & buoyancy", () => {
 	});
 
 	it("the tide surface offset oscillates with the heightOsc amplitude and heightOscSpeed period", () => {
-		// Tide math is engine-agnostic (same tideFunc + stepTracker): phase =
+		// Tide math is engine-agnostic (same tideFunc + elapsed sim time): phase =
 		// 2*PI * elapsed_ms / heightOscSpeed => 2000ms = 60 logical frames.
 		const core = coreWithWater({ heightOsc: 1, heightOscSpeed: 2000 }, box());
 		core.dispatch({ type: "play" });

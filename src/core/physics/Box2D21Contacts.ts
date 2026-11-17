@@ -1,6 +1,6 @@
 // Box2D21 contact wiring — engine 1 (P1.5b-2a, step 4).
 //
-// Ports the shipped IB2/Jaybit collision filter (src/Game/ContactFilter.ts) AND
+// Ports the game's collision filter (src/Game/ContactFilter.ts) AND
 // the trigger/condition contact listener onto the 2.1a world, wired to the SAME
 // engine-neutral hooks GameCore drives for engine 0. Two pieces:
 //
@@ -10,7 +10,7 @@
 //      2.0 filter reads b2Shape.GetUserData()/GetBody(); the 2.1a version reads
 //      b2Fixture.GetUserData()/GetBody() — same userData objects (the shared part
 //      code sets shapeDef.userData; Box2D21Backend copies it onto the fixture),
-//      same fields, so the logic is line-for-line identical. super.ShouldCollide
+//      same fields, so the logic is the same. super.ShouldCollide
 //      is the 2.1a category/mask/groupIndex test, which is byte-identical to
 //      2.0's (collision layers A-D + robot self-collision groups work as-is).
 //
@@ -49,10 +49,9 @@ interface FilterUserData {
 }
 
 /**
- * 2.1a port of src/Game/ContactFilter.ts (shipped Jaybit ShouldCollide). Every
- * branch is identical to the 2.0 filter with b2Shape -> b2Fixture. See that file
- * for the provenance of each clause (ContactFilter.as:9-28, incl. the Jaybit
- * §7.1 shipped-behavior decision on same-piston segments).
+ * 2.1a version of src/Game/ContactFilter.ts. Every branch is identical to the
+ * 2.0 filter with b2Shape -> b2Fixture; see that file for the rationale of each
+ * clause (including same-piston segments never colliding).
  */
 class Box2D21ContactFilter extends b2ContactFilter {
 	public override ShouldCollide(fixtureA: b2Fixture, fixtureB: b2Fixture): boolean {

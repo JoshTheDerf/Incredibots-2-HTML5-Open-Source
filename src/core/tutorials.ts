@@ -73,7 +73,7 @@ export function getTutorialSetup(levelIndex: number): Part[] {
  * verbatim so the message layout matches the original exactly.
  */
 export const TUTORIAL_MESSAGES: string[] = [
-	"Welcome to the world of IncrediBots 2!\n\nThis is the robot building screen,\nwhere you'll learn to construct\namazing robots like this tank... or\nanything else you can imagine!",
+	"Welcome to the world of Botsmith!\n\nThis is the robot building screen,\nwhere you'll learn to construct\namazing robots like this tank... or\nanything else you can imagine!",
 	"These introductory levels will teach you\nthe game’s basics. Later, for a real test\nof your skill, go to one of the\n\"Challenges\" from the main menu.\n\nOr try Sandbox Mode, where you can\nmake any robot or contraption you want!",
 	"For now, click and drag the world\naround to explore, and click \"Zoom In\"\nand \"Zoom Out\" as necessary.\n\nHit the \"Play!\" button when\nyou’re ready to control the Tank-Bot!",
 	"Good job!\n\nYou can watch or save a replay using the\nmenu that appears after playing a level.\n\nYou can also submit your score to the\nworldwide high scores list!",
@@ -112,8 +112,8 @@ export const TUTORIAL_MESSAGES: string[] = [
 	"Good! Now try out the catapult\nby clicking \"Play!\"\n\nAfter launching the ball into the air,\nyou can zoom out to watch it, or click\nand drag to pan the view around.",
 	"Ideally the camera itself would\nfollow the ball as it flies through the air!\n\nSelect the ball, then check the\n\"Camera Focus\" option in the menu to\nthe left. Then click \"Play!\" again...",
 	"\nThis is a SANDBOX level, so\nthere’s no real goal.\n\nYou’ll get a checkmark on the tutorial\nselect screen just for following\nalong with the instructions.",
-	"IncrediBots 2 is not just about robots...\n\nRagdolls like this can also be created,\nto be stars in your own Home Movies!\n\nLet’s tweak a few things to make her\nlook a little more like a real person.",
-	"\nFirst, select the circle of her face, then\nclick \"Change Color\" on the left.\n\nUse the drop-down box to select the\n\"Beige\" color, then click \"Okay\".",
+	"Botsmith is not just about robots...\n\nRagdolls like this can also be created,\nto be stars in your own Home Movies!\n\nLet’s tweak a few things to make her\nlook a little more like a real person.",
+	"\nFirst, select the circle of her face, then\nclick \"Change Color\" on the left.\n\nClick the \"Beige\" swatch (hover a swatch\nto see its name), then click \"Apply\".",
 	"\nGood! Now select each piece of her\nhair, in turn, and un-check the\n\"Show Outlines\" box at bottom left.",
 	"One more tweak: select the upper\npiece of one leg, and click \"Move to\nBack\". Repeat for her other leg.\n\nShapes can be moved in front of\nother shapes, or behind them, using\nthese tools.",
 	"Great! Now let’s allow one of her\narms to be animated.\n\nSelect the Rotating Joint that you\ncan see at one of her shoulders, then\nclick \"Enable Motor\".",
@@ -127,13 +127,13 @@ export const TUTORIAL_MESSAGES: string[] = [
 	"Enter the user name and password\nyou would like to use.\n\nThen click \"Register\" to create\nyour user account.",
 	"Now click \"Play!\" to start the action\nof your movie! Make the text appear\nwhen you want, and move the arm\nmotors of the ragdolls.\n\nZooming or moving the view around\nwill be recorded as part of your movie.",
 	"To save your movie (or a replay on any\nlevel), click \"Save Replay\".\n\nThe options you have when saving a\nreplay are the same as when\nyou save a robot.",
-	"You’ve now learned all you need to\ncreate your own home movies...\n\nWith your imagination and the\nsimple tools of IncrediBots 2, the\npossibilities are endless!",
+	"You’ve now learned all you need to\ncreate your own home movies...\n\nWith your imagination and the\nsimple tools of Botsmith, the\npossibilities are endless!",
 	"In addition to watching the replay or\nsubmitting a high score, this menu also\nallows you to LINK to this robot from\na website, or EMBED the replay into\nyour site or blog.\n\nYou can do so with the buttons above!",
 	"\nNow we need something to keep\nher from falling over.\n\nCreate a new Rectangle that overlaps\nher lower torso, and then connect them\nusing a Fixed Joint.",
 	"Now we need to be able to control the\nloading arm independently of the wheels.\nClick in the box on the left labelled\n\"Rotate CW\" and press the up arrow key.\n\nThen click the \"Rotate CCW\" box and\npress the down arrow key.",
 	"There are 3 overlapping shapes here, so\nyou'll need to keep clicking to cycle\nthrough possible pairs of shapes\nto create the joint on.\n\nKeep clicking until the arm and the\nbody are highlighted, then move\nthe mouse away.",
 	"Now select the newly created\nrectangle and check the \"Fixate\"\ncheckbox on the left.\n\nThis will fix that part to the world,\nand keep that part from moving.",
-	"We don't want people to be able to see\nthis rectangle, so click \"Change Color\"\non the left and in the area labelled\n\"Opacity\", enter 0.\n\nFinally, uncheck the \"Show Outlines\"\ncheckbox to make this shape\ncompletely invisible!",
+	"We don't want people to be able to see\nthis rectangle, so click \"Change Color\"\non the left, drag the \"Opacity\" slider\nto 0% and click \"Apply\".\n\nFinally, uncheck the \"Show Outlines\"\ncheckbox to make this shape\ncompletely invisible!",
 	"Your goal in this challenge:\n\nBuild a bot that can traverse\nall the rugged terrain and make it\nto the finish line!",
 	"Your goal in this challenge:\n\nBuild a bot to jump as far as\npossible, starting its jump where the\ngrass ends to the right!",
 	"Your goal in this challenge:\n\nBuild a bot that can cross\nthe finish line by finding its way\nover all the hurdles!",
@@ -144,7 +144,7 @@ export const TUTORIAL_MESSAGES: string[] = [
 	"This challenge was contributed by\nIncrediBots user jayther.\n\nYour goal in this challenge:\nPilot your spacecraft through the debris\nand attack the giant enemy starship's\nweak point for massive damage!",
 	"Your goal in this final challenge:\n\nBuild a bot that's versatile enough\nto jump, climb, and scramble its way\nover all the obstacles in its path!",
 	"\nThis is a SANDBOX level, so\nthere’s no real goal.\n\nYou’ll get a checkmark on the tutorial\nselect screen just for following\nalong with the instructions.",
-	"Crazy contraptions are all part of\nthe fun in IncrediBots 2!\n\nThis machine has been set up for you,\nbut it'll need a couple of tweaks\nbefore it's ready to go.\n\nThe goal: to get the ball to the \"End\"...",
+	"Crazy contraptions are all part of\nthe fun in Botsmith!\n\nThis machine has been set up for you,\nbut it'll need a couple of tweaks\nbefore it's ready to go.\n\nThe goal: to get the ball to the \"End\"...",
 	"First let's complete the ramp to the left\nof the car, so the ball can roll down it.\n\nWe'll use the two rectangles to the right,\nwhich aren't attached to anything.\n\nFirst, select the one standing up straight.",
 	"Now click the \"Rotate\" button on the left.\n\nMove your mouse around until this\nrectangle is tilted at roughly the same\nangle as the other rectangle.\n\nThen click to accept this rotation.",
 	"\n\nGood! Now move this rectangle\nso that it sits end-to-end with\nthe other one.",
@@ -155,7 +155,7 @@ export const TUTORIAL_MESSAGES: string[] = [
 	"You can prevent any part of a machine or\nrobot from colliding with other parts...\n\nDo this for the leftmost part of the letter\n\"N\" in \"End\". Select it, then un-check\nit's \"Collide\" option, so the ball\nwill roll right through it!",
 	"\n\nOkay, we're ready to roll!\n\nClick \"Play!\" and let's see what this\nRube Goldberg machine can do!",
 	"Great job! Now that you've learned\nall the basics, you're ready to start\ndesigning contraptions of your own!\n\nRemember, click \"Sandbox\" on the main\nmenu if you want to make complex\nmachines or animated home movies.",
-	"\nWelcome to IncrediBots 2!\n\nIn this tutorial, we'll go over some of\nthe new features that IncrediBots 2\nhas to offer!",
+	"\nWelcome to Botsmith!\n\nIn this tutorial, we'll go over some of\nthe new features that Botsmith\nhas to offer!",
 	"\nAs you can see, it's now possible\nto change the look and parameters\nof Sandbox Mode.\n\nYou can even change the strength\nof gravity, as we've done here!",
 	"\nFor this tutorial, we'll build a\nballoon animal out of these shapes.\n\nTo start, drag the legs, head, and tail\ninto place and connect the pieces\ntogether using fixed joints.",
 	"Now we want to select each of the\ncircles used in the legs, neck and tail,\nand select the \"Outlines Behind\"\noption on the side panel.\n\nThis lets you create compound\nshapes that look more cohesive.",
@@ -163,7 +163,7 @@ export const TUTORIAL_MESSAGES: string[] = [
 	"What if we want to prevent certain\nobjects from being dragged?\n\nMulti-select all of the shapes used\nin the balloon animal and use the\n\"Undraggable\" checkbox to make\nthem undraggable.",
 	"Finally, attach the piece of white string\non the left to the balloon animal with\na rotating joint and click \"Play!\" again.\n\nThis time you'll have to use\nthe string to drag it around.",
 	"\nWell done!\n\nTo experiment more with different\nsandbox settings, press \"Advanced\nSandbox\" from the main menu.",
-	"Now it's time to learn about the\nIncrediBots 2 challenge editor!\n\nWith the challenge editor, you can make\nyour own mini-games, complete with\nwin and loss conditions and with their\nown high scores tables!",
+	"Now it's time to learn about the\nBotsmith challenge editor!\n\nWith the challenge editor, you can make\nyour own mini-games, complete with\nwin and loss conditions and with their\nown high scores tables!",
 	"In this tutorial we'll make a\nbridge building challenge.\n\nThe object of our challenge will be to\nbuild a bridge over this gap so that the\ncar on the left can return to its garage.",
 	"\nThe first thing we'll do is add a\nbuild box to confine where the\nuser can build their robot.\n\nClick on the build box button.",
 	"\nNow draw a rectangle for the build box.\n\nMake sure to include some of each\nedge of ground in the build area,\nto allow for some bridge foundation.",
@@ -278,7 +278,7 @@ export const TUTORIAL_LEVELS: TutorialLevel[] = [
 	// Rube Goldberg: SandboxSettings(15, 1, 0, 0, 0) (:117).
 	{ levelIndex: 7, label: "8. Rube Goldberg", controllerType: 17, settings: { gravity: 15.0, size: 1, terrainType: 0, terrainTheme: 0, background: 0 }, isChallenge: false },
 	// New in IB2: SandboxSettings(1.0, 0, 1, 5, 1) — low-grav/small/box/moon/space (:124).
-	{ levelIndex: 8, label: "9. New in IB2", controllerType: 18, settings: { gravity: 1.0, size: 0, terrainType: 1, terrainTheme: 5, background: 1 }, isChallenge: false },
+	{ levelIndex: 8, label: "9. New Features", controllerType: 18, settings: { gravity: 1.0, size: 0, terrainType: 1, terrainTheme: 5, background: 1 }, isChallenge: false },
 	// Challenge Editor: SandboxSettings(15, 0, 2, 0, 5) — small/empty/sunset (:132).
 	{ levelIndex: 9, label: "10. Challenges", controllerType: 19, settings: { gravity: 15.0, size: 0, terrainType: 2, terrainTheme: 0, background: 5 }, isChallenge: false },
 	// Built-in challenges (idx 10-13); levelDone == controllerType + 8.
@@ -290,6 +290,33 @@ export const TUTORIAL_LEVELS: TutorialLevel[] = [
 
 export function tutorialLevel(levelIndex: number): TutorialLevel | undefined {
 	return TUTORIAL_LEVELS.find((l) => l.levelIndex === levelIndex);
+}
+
+/**
+ * On-screen "control text" a driving tutorial shows WHILE the sim runs — the
+ * arrow-key instructions the legacy ControllerTutorial subclasses drew as a
+ * centred Pixi Text at y≈102 and toggled visible with `!paused`
+ * (ControllerTank/Car/JumpBot/DumpBot/Catapult; each subclass's `controlText`).
+ * The port renders it as a banner from HintOverlay while a tutorial is playing.
+ * Returns null for levels with no such text (the build-only / dialog-only
+ * tutorials — Shapes, Home Movies, Rube Goldberg, New in IB2, Challenges — never
+ * set a controlText). Keyed by levelIndex (see TUTORIAL_LEVELS).
+ */
+const TUTORIAL_CONTROL_TEXT: Record<number, string> = {
+	// 0 — Drive a Tank! (ControllerTank.ts:273)
+	0: "Use the left/right/up/down arrow keys to control the tank. Your goal is to descend the rocky slope, then lift the blue square\ninto the pit on the left.  If you get stuck, click \"Stop Simulation\" and try again.",
+	// 2 — Car Creation (ControllerCar.ts:55)
+	2: "Use the left/right arrow keys to control the car.  Jump into the pit on the left to finish this level!",
+	// 3 — JumpBot (ControllerJumpbot.ts)
+	3: "Use the left/right arrow keys to rotate the wheels. Control the sliding joint with the up/down arrow keys.\nTry to jump the gap to the right and fall into the pit.",
+	// 4 — DumpBot (ControllerDumpbot.ts)
+	4: "Use the left/right arrow keys to rotate the wheels. Control the loading arm with the up/down arrow keys.\nDump the objects into the pit to the left.",
+	// 5 — Catapult (ControllerCatapult.ts)
+	5: "Use the left/right arrow keys to rotate the catapult's arm. Try to launch the ball into the pit to the right.\nWhen finished, click \"Stop Simulation\" to continue the tutorial.",
+};
+
+export function tutorialControlText(levelIndex: number): string | null {
+	return TUTORIAL_CONTROL_TEXT[levelIndex] ?? null;
 }
 
 /**

@@ -45,33 +45,30 @@ export class Util {
     }
   }
 
-  // --- Jaybit material conversions (General/Util.as:33/:161/:146) ---
+  // --- material conversions ---
   // UI-scale 1..30 values -> Box2D fixture values. The defaults (friction 11,
   // restitution 7) map to 0.4 / 0.3 — CE's hardcoded values — so a
-  // default-valued Jaybit shape is physically identical to a CE shape.
+  // default-valued shape is physically identical to a CE shape.
 
   // Friction / restitution UI value -> Box2D. The clamp bounds are WIDENED from
-  // the original 1..30 to the IB3-accommodating range (partDefaults MIN/MAX_*),
-  // so imported IB3 materials aren't clamped. The FORMULA is unchanged, so every
+  // the original 1..30 (partDefaults MIN/MAX_*). The FORMULA is linear, so every
   // in-range legacy value (1..30) converts identically; the wider bounds just let
   // friction reach Box2D [0,1] (f in [-5,35]) and restitution [0,1] (r in [-8,42]).
 
-  /** Util.as:33 — friction -5..35 -> 0..1; legacy 1..30 -> 0.15..0.875; default 11 -> 0.4. */
+  /** friction -5..35 -> 0..1; legacy 1..30 -> 0.15..0.875; default 11 -> 0.4. */
   public static ConvertFrictionToBox2D(friction: number): number {
     return (Math.max(-5, Math.min(35, friction)) + 5) / 40;
   }
 
-  /** Util.as:161 — restitution -8..42 -> 0..1; legacy 1..30 -> 0.18..0.76; default 7 -> 0.3. */
+  /** restitution -8..42 -> 0..1; legacy 1..30 -> 0.18..0.76; default 7 -> 0.3. */
   public static ConvertRestitutionToBox2D(restitution: number): number {
     return (Math.max(-8, Math.min(42, restitution)) + 8) / 50;
   }
 
   /**
-   * Util.as:146 — density 1..30 -> 0.6..3.5; default 15 -> 2.0. INTENTIONALLY
-   * UNWIRED: our port deliberately keeps CE's unclamped (density + 5) / 10 in
-   * the part Inits (the "CE FIX" comments) so legacy robots with out-of-range
-   * densities keep their behavior. Kept only as a faithful reference for the
-   * Jaybit clamped formula; nothing calls it.
+   * density 1..30 -> 0.6..3.5; default 15 -> 2.0. UNUSED: the part Inits keep
+   * CE's unclamped (density + 5) / 10 (the "CE FIX" comments) so robots with
+   * out-of-range densities keep their behaviour; nothing calls this.
    */
   public static ConvertDensityToBox2D(density: number): number {
     return (Math.max(1, Math.min(30, density)) + 5) / 10;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Visual port of src/Gui/ScoreWindow.ts — the challenge-results / score panel
 // shown after finishing a challenge or sandbox run. Original was a 200px-wide
-// cream Pixi window with a "Congratulations" header sprite, an optional score
+// cream window with a "Congratulations" header (now CSS text), an optional score
 // line (hidden for Tutorial/HomeMovies/RubeGoldberg/NewFeatures/ChallengeEditor
 // modes), and a stack of purple buttons (View Replay, Save Replay, Submit
 // Score, Main Menu, Retry/Close), plus a blue "Next Level" button that only
@@ -16,13 +16,11 @@
 import { computed, ref } from "vue";
 import { useGameStore } from "../../gameStore";
 import IbButton from "../IbButton.vue";
-import IbTodo from "../IbTodo.vue";
 import { frameTextures } from "../../assets";
-import congratsHeader from "../../../../resource/Incredibots_Congratulations_1.png";
 
 const game = useGameStore();
 
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; saveReplay: [] }>();
 
 const panelStyle = { "--ib-panel-src": `url(${frameTextures.panelFrameCream})` };
 
@@ -41,6 +39,19 @@ const viewingUnsavedReplay = ref(false); // affects the view-replay label
 // render the panel but adjust the heading text accordingly.
 const didWin = computed(() => outcome.value !== "failed");
 
+// Whether a replay is available to save (recorded during the challenge run).
+const hasReplay = computed(() => game.replay.canSave || game.replay.finished);
+
+// "View Replay" (ScoreWindow.viewReplayButton): re-plays the just-recorded replay.
+function viewReplay(): void {
+	game.dispatch({ type: "viewReplayAgain" });
+}
+
+// "Save Replay" (ScoreWindow.saveReplayButton): emit so App opens ExportPanel.
+function saveReplay(): void {
+	emit("saveReplay");
+}
+
 // "Main Menu" -> cont.newButton (return to the menu screen).
 function mainMenu(): void {
 	game.goToMenu();
@@ -57,18 +68,20 @@ function retryOrClose(): void {
 
 <template>
 	<div class="score-panel ib-panel" :style="panelStyle">
-		<img v-if="didWin" class="header" :src="congratsHeader" alt="Congratulations!" />
+		<h2 v-if="didWin" class="header">Congratulations!</h2>
 		<p v-else class="fail-header">Challenge Failed</p>
 
 		<p v-if="!hidesScoreField" class="score-line">Your score is: {{ score }}</p>
 
 		<div class="actions">
 			<IbButton
+				v-if="hasReplay"
 				family="purple"
 				:label="viewingUnsavedReplay ? 'View Again!' : 'View Replay'"
-				class="action-btn ib-todo"
+				class="action-btn"
+				@click="viewReplay"
 			/>
-			<IbButton family="purple" label="Save Replay" class="action-btn ib-todo" />
+			<IbButton v-if="hasReplay" family="purple" label="Save Replay" class="action-btn" @click="saveReplay" />
 			<IbButton family="purple" label="Submit Score" class="action-btn ib-todo" />
 			<IbButton family="purple" label="Main Menu" class="action-btn" @click="mainMenu" />
 			<IbButton
@@ -79,8 +92,6 @@ function retryOrClose(): void {
 			/>
 			<IbButton v-if="isTutorialLikeMode" family="blue" label="Next Level" class="action-btn ib-todo" />
 		</div>
-
-		<IbTodo label="replay/submit-score not wired" class="footer-flag" />
 	</div>
 </template>
 
@@ -96,11 +107,29 @@ function retryOrClose(): void {
 	font-family: Arial, Helvetica, sans-serif;
 }
 
+/* Celebratory heading drawn in CSS: amber letters with an ink outline (stacked
+   text-shadows) and a drop shadow, matching the logo. */
 .header {
-	width: 175px;
-	height: auto;
+	margin: 2px 0 0;
 	align-self: center;
-	display: block;
+	text-align: center;
+	font-family: var(--bs-font);
+	font-size: 22px;
+	font-weight: 900;
+	line-height: 1.1;
+	letter-spacing: 0.01em;
+	color: #ffc04d;
+	text-shadow:
+		2px 0 0 var(--bs-ink),
+		-2px 0 0 var(--bs-ink),
+		0 2px 0 var(--bs-ink),
+		0 -2px 0 var(--bs-ink),
+		1.5px 1.5px 0 var(--bs-ink),
+		-1.5px 1.5px 0 var(--bs-ink),
+		1.5px -1.5px 0 var(--bs-ink),
+		-1.5px -1.5px 0 var(--bs-ink),
+		0 5px 0 rgba(35, 26, 58, 0.35);
+	overflow-wrap: anywhere;
 }
 
 .fail-header {
@@ -132,12 +161,7 @@ function retryOrClose(): void {
 
 .action-btn {
 	width: 100%;
-	height: 35px;
-	font-size: 11px;
-}
-
-.footer-flag {
-	align-self: center;
-	margin-top: 2px;
+	min-height: 35px;
+	font-size: 12px;
 }
 </style>

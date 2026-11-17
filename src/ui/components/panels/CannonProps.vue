@@ -5,9 +5,10 @@
 // key. Fully wired to GameCore.
 import { computed } from "vue";
 import { useGameStore } from "../../gameStore";
-import { useColourField } from "../../composables/useColourField";
+import PartColourField from "./PartColourField.vue";
 import IbButton from "../IbButton.vue";
 import { keyToLabel, labelToKey } from "../../keyLabels";
+import KeyField from "./KeyField.vue";
 
 const game = useGameStore();
 const sel = computed(() => game.edit.selectedPart);
@@ -57,7 +58,6 @@ const fireKey = computed({
 	},
 });
 
-const { localColour, opacity, applyColour } = useColourField();
 </script>
 
 <template>
@@ -80,13 +80,7 @@ const { localColour, opacity, applyColour } = useColourField();
 		</div>
 
 		<UFormField label="Color" class="field">
-			<div class="colour-row">
-				<input v-model="localColour" type="color" class="colour-swatch" />
-				<UFormField label="Opacity" class="opacity-field">
-					<USlider v-model="opacity" :min="0" :max="100" :step="1" size="sm" />
-				</UFormField>
-			</div>
-			<IbButton family="blue" label="Change Color" class="colour-apply" @click="applyColour" />
+			<PartColourField />
 		</UFormField>
 
 		<div class="order-buttons">
@@ -112,7 +106,7 @@ const { localColour, opacity, applyColour } = useColourField();
 		</div>
 
 		<UFormField label="Fire:" class="field">
-			<UInput v-model="fireKey" size="xs" class="key-input" />
+			<KeyField v-model="fireKey" />
 		</UFormField>
 
 		<UFormField label="Cannon Strength" class="field">
@@ -159,31 +153,9 @@ const { localColour, opacity, applyColour } = useColourField();
 	gap: 8px;
 }
 
-.colour-row {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-}
 
-.colour-swatch {
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	border: 1px solid var(--ib-purple);
-	border-radius: 6px;
-	background: none;
-	cursor: pointer;
-	flex-shrink: 0;
-}
 
-.opacity-field {
-	flex: 1;
-}
 
-.colour-apply {
-	margin-top: 4px;
-	align-self: flex-start;
-}
 
 .order-buttons {
 	display: flex;

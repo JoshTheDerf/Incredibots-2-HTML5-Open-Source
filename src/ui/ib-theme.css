@@ -1,8 +1,8 @@
-/* Original Pixi UI look — shared palette tokens + nine-patch glossy pill
-   buttons. Global (imported from main.css) so every component shares one
-   button implementation. Textures are supplied per-element as CSS custom
-   properties (see assets.ts / ibBtnVars) — this file only references them via
-   var() so Vite resolves the actual URLs. */
+/* Botsmith UI theme — shared palette tokens, the `.ib-panel` window frame and
+   the `.ib-btn` button. Global (imported from main.css) so every component
+   shares one implementation. Everything here is pure CSS: no bitmap textures.
+   (The `ib-` class/variable prefix is kept as an internal name so existing
+   components don't change.) */
 
 /* The editor shell fills the viewport; ensure its host chain has full height
    and no default body margin so the fluid center stage can flex correctly. */
@@ -15,93 +15,217 @@ body,
 
 :root {
 	--ib-dark: #242930; /* dominant dark chrome */
-	--ib-cream: #fdf9ea; /* parchment panel fill */
+	--ib-cream: #fdf9ea; /* panel fill */
 	--ib-purple: #43366f; /* deep purple accent / headers */
 	--ib-purple-light: #a08ed2;
 	--ib-purple-lighter: #b7aae3;
 	--ib-peach: #feb584;
 	--ib-muted: #4c3d57;
-	--ib-label: #5e6068; /* button label text — mid grey (was maroon #573d40) */
+	--ib-label: #5e6068;
 	--ib-page-bg: #686d77;
 	--ib-play-bg: #9ea2c2;
+
+	/* Botsmith brand. */
+	--bs-ink: #231a3a; /* outline / deep text */
+	--bs-amber: #f5a43a;
+	--bs-font: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, Arial,
+		sans-serif;
+
+	/* Panel frame. Kept as a harmless custom property: older components still
+	   set `--ib-panel-src` inline, but nothing reads it any more. */
+	--ib-panel-src: none;
+	--bs-panel-edge: #4a3d78;
+	--bs-panel-top: #fffdf6;
+	--bs-panel-bottom: #f7f0da;
 }
 
-/* Original PIXI window frame as a true nine-patch. The generated tile is the
-   box248_{top,mid,bot} strips composited AND cropped to their opaque bounds
-   (247x40), so slicing `15 8 24 8 fill` captures the ~6px rounded-corner
-   bevel on every side and stretches the flat interior + 1px seams to any
-   panel size. The texture URL is supplied per-element via `--ib-panel-src`
-   (see assets.ts) so Vite resolves it. */
+/* ─── Window frame ────────────────────────────────────────────────────────
+   A rounded parchment card with an ink edge and a soft drop shadow. The
+   transparent border keeps the same inner inset the old framed panels had, so
+   panel content keeps its spacing; the visible edge is drawn by the first
+   box-shadow (spread ring), which follows the border radius. */
 .ib-panel {
-	border-style: solid;
-	border-width: 15px 8px 24px 8px;
-	border-image-source: var(--ib-panel-src);
-	border-image-slice: 15 8 24 8 fill;
-	border-image-width: 15px 8px 24px 8px;
-	border-image-repeat: stretch;
-	background: transparent;
 	box-sizing: border-box;
+	border-style: solid;
+	border-color: transparent;
+	border-width: 10px 8px 12px 8px;
+	border-radius: 14px;
+	background: linear-gradient(180deg, var(--bs-panel-top), var(--bs-panel-bottom)) border-box;
+	box-shadow:
+		0 0 0 2px var(--bs-panel-edge),
+		0 3px 0 2px rgba(35, 26, 58, 0.35),
+		0 10px 24px rgba(20, 14, 40, 0.28);
 }
 
-/* Glossy pill button — real texture via horizontal 3-slice border-image.
-   18px end-caps stretch cleanly to any width; the 0px vertical border keeps
-   the 35px texture height intact. */
+/* Cool lilac variant (the editor toolbar). */
+.ib-panel--cool {
+	--bs-panel-top: #e9e5fb;
+	--bs-panel-bottom: #cfc7f0;
+	--bs-panel-edge: #43366f;
+}
+
+/* ─── Button ─────────────────────────────────────────────────────────────
+   A chunky "toy" button: vertical gradient, ink outline and a darker bottom
+   lip that compresses when pressed. Colour comes from the per-family custom
+   properties below (`ib-btn--<family>`, set by IbButton.vue).
+
+   Labels never overflow: the button may shrink (min-width: 0) and its label
+   wraps onto at most two lines, then ellipsises. */
 .ib-btn {
-	height: 35px;
-	color: var(--ib-label);
-	font-family: Arial, Helvetica, sans-serif;
-	font-size: 11px;
-	font-weight: bold;
+	--btn-top: #8a76d6;
+	--btn-bottom: #5440a0;
+	--btn-lip: #33256e;
+	--btn-text: #ffffff;
+	--btn-text-shadow: rgba(20, 10, 40, 0.45);
+
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	text-align: center;
-	line-height: 1.05;
-	padding: 0 14px;
+	gap: 6px;
 	box-sizing: border-box;
+	min-width: 0;
+	max-width: 100%;
+	min-height: 34px;
+	margin: 0 0 3px; /* room for the lip */
+	padding: 5px 12px;
+	border: 2px solid var(--bs-ink);
+	border-radius: 10px;
+	background: linear-gradient(180deg, var(--btn-top), var(--btn-bottom));
+	box-shadow:
+		0 3px 0 var(--btn-lip),
+		inset 0 2px 0 rgba(255, 255, 255, 0.35);
+	color: var(--btn-text);
+	text-shadow: 0 1px 0 var(--btn-text-shadow);
+	font-family: var(--bs-font);
+	font-size: 12px;
+	font-weight: 800;
+	line-height: 1.15;
+	letter-spacing: 0.01em;
+	text-align: center;
+	white-space: normal;
+	overflow-wrap: anywhere;
 	cursor: pointer;
-	background: transparent;
-	border-style: solid;
-	border-width: 0 18px;
-	border-image-slice: 0 18 fill;
-	border-image-repeat: stretch;
-	border-image-width: 0 18px;
-	border-image-source: var(--ib-btn-base);
 	-webkit-user-select: none;
 	user-select: none;
-	transition: none;
+	-webkit-tap-highlight-color: transparent;
+	transition:
+		transform 80ms ease,
+		box-shadow 80ms ease,
+		filter 120ms ease;
 }
 
-.ib-btn:hover {
-	border-image-source: var(--ib-btn-roll);
+.ib-btn__label {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	overflow: hidden;
+	min-width: 0;
 }
 
-.ib-btn:active,
+.ib-btn:hover:not(:disabled) {
+	filter: brightness(1.08) saturate(1.05);
+	transform: translateY(-1px);
+	box-shadow:
+		0 4px 0 var(--btn-lip),
+		inset 0 2px 0 rgba(255, 255, 255, 0.4);
+}
+
+.ib-btn:active:not(:disabled) {
+	transform: translateY(3px);
+	box-shadow:
+		0 0 0 var(--btn-lip),
+		inset 0 2px 4px rgba(0, 0, 0, 0.25);
+	filter: brightness(0.97);
+}
+
+/* Toggled-on (active tool). Sits "pushed in" with an amber ring so the active
+   tool is obvious at a glance. */
 .ib-btn.is-pressed {
-	border-image-source: var(--ib-btn-click);
+	transform: translateY(2px);
+	background: linear-gradient(180deg, var(--btn-bottom), var(--btn-top));
+	box-shadow:
+		0 1px 0 var(--btn-lip),
+		inset 0 2px 5px rgba(0, 0, 0, 0.3),
+		0 0 0 3px var(--bs-amber);
 }
 
 .ib-btn:disabled {
-	opacity: 0.5;
 	cursor: default;
+	opacity: 0.55;
+	filter: grayscale(0.6);
+	transform: translateY(2px);
+	box-shadow: 0 1px 0 var(--btn-lip);
 }
 
 .ib-btn:focus-visible {
-	outline: 2px solid var(--ib-purple-light);
-	outline-offset: 1px;
+	outline: 3px solid var(--bs-amber);
+	outline-offset: 2px;
 }
 
-/* The Play control uses its own 86x43 texture with fatter end-caps. */
+/* Colour families (the `family` prop on IbButton). */
+.ib-btn--purple {
+	--btn-top: #8a76d6;
+	--btn-bottom: #5440a0;
+	--btn-lip: #33256e;
+}
+.ib-btn--red {
+	--btn-top: #f07a6a;
+	--btn-bottom: #c63a2d;
+	--btn-lip: #84231a;
+}
+.ib-btn--blue {
+	--btn-top: #57abee;
+	--btn-bottom: #2468b8;
+	--btn-lip: #17477f;
+}
+.ib-btn--orange {
+	--btn-top: #ffb052;
+	--btn-bottom: #d9690f;
+	--btn-lip: #93440a;
+}
+.ib-btn--pink {
+	--btn-top: #f286bd;
+	--btn-bottom: #c43f7f;
+	--btn-lip: #84264f;
+}
 .ib-btn--play {
-	height: 43px;
-	border-width: 0 20px;
-	border-image-slice: 0 20 fill;
-	border-image-width: 0 20px;
-	font-size: 13px;
-	padding: 0 10px;
+	--btn-top: #6edb7b;
+	--btn-bottom: #22963c;
+	--btn-lip: #145f26;
+}
+.ib-btn--x {
+	--btn-top: #fffaf0;
+	--btn-bottom: #e8dcc0;
+	--btn-lip: #a8977a;
+	--btn-text: var(--bs-ink);
+	--btn-text-shadow: rgba(255, 255, 255, 0.6);
+}
+.ib-btn--x:hover:not(:disabled) {
+	--btn-top: #ff9b8c;
+	--btn-bottom: #d9483a;
+	--btn-lip: #84231a;
+	--btn-text: #ffffff;
+	--btn-text-shadow: rgba(20, 10, 40, 0.45);
 }
 
-/* Small fixed-size icon button (X close, arrows) — native texture, no stretch. */
+/* The Play control: taller, larger label. */
+.ib-btn.ib-btn--big {
+	min-height: 42px;
+	padding: 6px 16px;
+	font-size: 14px;
+	border-radius: 12px;
+}
+
+/* Touch devices: every button is at least a 44px finger target. */
+@media (pointer: coarse) {
+	.ib-btn {
+		min-height: 44px;
+	}
+}
+
+/* Small fixed-size icon button (X close, arrows). */
 .ib-icon-btn {
 	width: 35px;
 	height: 35px;

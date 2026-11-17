@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Group property edit — port of Jaybit's MultiEditWindow / GuiMultiCheckBox /
+// Group property edit — port of MultiEditWindow / GuiMultiCheckBox /
 // MultiActionsAction (ui-hotkeys spec §2 + §5). Shown by PartInspectorFull when
 // >1 part is selected, replacing the four "Edit Shapes/Joints/Thrusters/Cannons"
 // buttons + modal window with inline per-mode sections.

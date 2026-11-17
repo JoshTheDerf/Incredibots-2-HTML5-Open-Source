@@ -115,7 +115,7 @@ export class b2DebugDraw {
       });
       if (drawOutlines)
         this.m_sprite.stroke({
-          width: this.m_lineThickness * this.m_drawScale,
+          width: this.OutlineWidth(),
           color: this.drawColours
             ? Util.b2ColorToHex(isHighlighted ? b2DebugDraw.DarkenColour(outlineColour) : outlineColour)
             : Util.b2ColorToHex(color),
@@ -134,7 +134,7 @@ export class b2DebugDraw {
     if (this.IsPolygonOnScreen(vertices, vertexCount)) {
       var outlineColour = b2DebugDraw.DarkenColour(color);
       var strokeStyle = {
-        width: this.m_lineThickness * this.m_drawScale,
+        width: this.OutlineWidth(),
         color: this.drawColours
           ? Util.b2ColorToHex(isHighlighted ? b2DebugDraw.DarkenColour(outlineColour) : outlineColour)
           : Util.b2ColorToHex(color),
@@ -203,7 +203,7 @@ export class b2DebugDraw {
     if (this.IsCircleOnScreen(center, radius)) {
       var outlineColour = b2DebugDraw.DarkenColour(color);
       var strokeStyle = {
-        width: this.m_lineThickness * this.m_drawScale,
+        width: this.OutlineWidth(),
         color: this.drawColours
           ? Util.b2ColorToHex(isHighlighted ? b2DebugDraw.DarkenColour(outlineColour) : outlineColour)
           : Util.b2ColorToHex(color),
@@ -353,6 +353,16 @@ export class b2DebugDraw {
   public m_drawYOff: number = 0.0;
 
   public m_lineThickness: number = 0.08;
+  /**
+   * Shape outline width in SCREEN pixels, the same at every zoom level. 3px
+   * reads like the UI buttons' 2px ink border + 3px lip (ib-theme.css .ib-btn):
+   * part outlines are a darkened fill colour rather than ink, so a 2px stroke
+   * looks lighter than the buttons' edge.
+   */
+  public m_outlinePx: number = 3;
+  public OutlineWidth(): number {
+    return this.m_outlinePx;
+  }
   public m_alpha: number = 1.0;
   public m_fillAlpha: number = 1.0;
   public m_xformScale: number = 1.0;

@@ -1,6 +1,6 @@
 // Sandbox terrain + world-bounds builder — headless, Pixi-free.
 //
-// A faithful port of ControllerSandbox.BuildGround()'s STATIC PHYSICS BODIES
+// A faithful port of ControllerSandbox.BuildGround's STATIC PHYSICS BODIES
 // (src/Game/ControllerSandbox.ts:37-203) and its world-bounds getters
 // (GetMinX/MaxX/MinY/MaxY, :680-714) and gravity (GetGravity, :716-718).
 //
@@ -22,43 +22,41 @@ import { defaultWaterState } from "./waterSystem";
 export const SIZE_SMALL = 0;
 export const SIZE_MEDIUM = 1;
 export const SIZE_LARGE = 2;
-// IB3 Ground.XLARGE (IB3 Control/Ground.as:25).
+// Extra-large world size.
 export const SIZE_XLARGE = 3;
 
 export const TERRAIN_LAND = 0;
 export const TERRAIN_BOX = 1;
 export const TERRAIN_EMPTY = 2;
-// IB3 Ground.ISLAND (IB3 Control/Ground.as:17) — a centered platform. IB2 LAND
-// is already a symmetric rounded platform, so ISLAND reuses the LAND geometry
-// (distinct enum for faithful round-trip).
+// A centred platform. Classic LAND is already a symmetric rounded platform, so
+// ISLAND reuses the LAND geometry (distinct value so it round-trips).
 export const TERRAIN_ISLAND = 3;
 
 export const BACKGROUND_SOLID_COLOUR = 6;
 
 // --- ground STYLE: which game's sandbox geometry to build --------------------
-// IB2 (the classic Box2DFlash port) and IB3 lay their sandbox ground out
-// COMPLETELY differently — different width, a different surface height (IB2's
-// land surface sits at y=12, IB3's at y=-1), and IB3's LAND is an asymmetric
-// beach ("SHORE") rather than IB2's symmetric platform. An imported IB3 bot is
-// positioned in IB3 world coordinates, so it only lands correctly on IB3-shaped
-// ground. `groundStyle` selects the geometry table; it is auto-set to IB3 by the
-// IB3 importer and persisted, INDEPENDENT of the physics engine (an IB3 design
-// may be simulated on engine 0/1/2 but must keep IB3 ground).
+// Style 0 is the classic platform (land surface at y=12). Style 1 is the
+// IncrediBots-3-compatible layout: wider, surface at y=-1, and LAND becomes an
+// asymmetric beach ("shore"). Imported IncrediBots 3 bots are positioned in that
+// coordinate frame, so they only land correctly on style-1 ground.
+// `groundStyle` is set by the IncrediBots 3 importer and persisted, INDEPENDENT
+// of the physics engine (such a design may run on engine 0/1/2 but keeps its
+// ground).
 export const GROUND_STYLE_IB2 = 0;
 export const GROUND_STYLE_IB3 = 1;
 
-// IB3 ground half-width per size (Control/Ground.as TYPESIZES rect |x|), indexed
-// by SIZE_SMALL..SIZE_XLARGE. SHORE spans [-W,W]; ISLAND is a 2W-wide platform.
-const IB3_HALF: readonly number[] = [100, 150, 200, 250];
+// Style-1 ground half-width per size, indexed by SIZE_SMALL..SIZE_XLARGE. SHORE
+// spans [-W,W]; ISLAND is a 2W-wide platform.
+const SHORE_HALF_WIDTH: readonly number[] = [100, 150, 200, 250];
 
-/** Clamp a size enum into [0,3] for the IB3 tables. */
-function ib3SizeIndex(size: number): number {
+/** Clamp a size enum into [0,3] for the style-1 tables. */
+function shoreSizeIndex(size: number): number {
 	return size < 0 ? 0 : size > 3 ? 3 : Math.trunc(size);
 }
 
 /**
  * Terrain top-fill colour per theme (0-6), RGB — ported from
- * ControllerSandbox.terrainTopColours (:15). In the legacy game this coloured
+ * ControllerSandbox.terrainTopColours. In the legacy game this coloured
  * the purely-visual `sGround` fill; the actual collision parts were invisible
  * (drawAnyway=false) and drawn by that fill. This port does NOT reproduce the
  * elaborate sGround fill/rocks (renderer-only, spec §2.6); instead it colours
@@ -79,7 +77,7 @@ const TERRAIN_TOP_RGB: ReadonlyArray<readonly [number, number, number]> = [
 /** The canonical sandbox default (createController.ts:37): gravity 15, SMALL, LAND, GRASS, SKY. */
 export const DEFAULT_SANDBOX_SETTINGS = {
 	gravity: 15.0,
-	// IB3 superset, default off/classic: no horizontal gravity, RES_HIGHEST restitution.
+	// Default off/classic: no horizontal gravity, RES_HIGHEST restitution.
 	gravityX: 0,
 	restitutionType: 0,
 	size: SIZE_SMALL,
@@ -89,7 +87,7 @@ export const DEFAULT_SANDBOX_SETTINGS = {
 	backgroundR: 0,
 	backgroundG: 0,
 	backgroundB: 0,
-	// Native sandbox is IB2-shaped ground; IB3 imports flip this to GROUND_STYLE_IB3.
+	// Native sandbox is classic ground; IncrediBots 3 imports flip this to GROUND_STYLE_IB3.
 	groundStyle: GROUND_STYLE_IB2,
 } as const;
 
@@ -140,31 +138,31 @@ export function buildTerrainParts(
 	const groundStyle = settings.groundStyle ?? GROUND_STYLE_IB2;
 	const g = (p: Part) => markGround(p, theme);
 
-	// IB3 ground (Control/Ground.as TYPESIZES): LAND -> SHORE (asymmetric beach),
-	// ISLAND -> a symmetric 2W platform. Surface top is y=-1 for both, so imported
-	// IB3 bots (positioned in IB3 world coords) rest correctly. BOX/EMPTY have no
-	// IB3 geometry, so they fall through to the IB2 tables below (BOX) / nothing.
+	// Style-1 ground: LAND -> SHORE (asymmetric beach), ISLAND -> a symmetric 2W
+	// platform. Surface top is y=-1 for both, so imported IncrediBots 3 bots rest
+	// correctly. BOX/EMPTY have no style-1 geometry, so they fall through to the
+	// classic tables below (BOX) / nothing.
 	// sRect(x,y,w,h) -> Rectangle top-left (x,y); sCircle(x,y,r) -> Circle centre;
 	// sTria -> Triangle by 3 verts. All ground shapes bypass the size clamps.
 	if (groundStyle === GROUND_STYLE_IB3 && (terrainType === TERRAIN_LAND || terrainType === TERRAIN_ISLAND)) {
-		const w = IB3_HALF[ib3SizeIndex(size)];
-		// The IB2 GroundRenderer (a bespoke sGround gradient/rock visual) can't draw
-		// the IB3 SHORE/ISLAND shape, so instead the IB3 ground is drawn from its OWN
-		// collision bodies: flag them drawAnyway so Draw.DrawWorld paints them (as
-		// solid theme-coloured terrain at the exact IB3 positions), and suppress the
-		// IB2 GroundRenderer for this style (see groundRenderer.ts). g3 adds that flag.
+		const w = SHORE_HALF_WIDTH[shoreSizeIndex(size)];
+		// The GroundRenderer (a bespoke gradient/rock visual) can't draw the
+		// SHORE/ISLAND shape, so this ground is drawn from its OWN collision bodies:
+		// flag them drawAnyway so Draw.DrawWorld paints them as solid theme-coloured
+		// terrain, and suppress the GroundRenderer for this style (see
+		// groundRenderer.ts). g3 adds that flag.
 		const g3 = (p: Part) => {
 			const q = markGround(p, theme);
 			q.drawAnyway = true;
 			return q;
 		};
 		if (terrainType === TERRAIN_ISLAND) {
-			// TYPESIZES[ISLAND][size]: one 2W-wide slab + two r=7 end caps.
+			// ISLAND: one 2W-wide slab + two r=7 end caps.
 			parts.push(g3(new Rectangle(-w, -1, 2 * w, 14, false)));
 			parts.push(g3(new Circle(-w, 6, 7, false)));
 			parts.push(g3(new Circle(w, 6, 7, false)));
 		} else {
-			// TYPESIZES[SHORE][size]: left land slab (top y=-1) + lower right beach
+			// SHORE: left land slab (top y=-1) + lower right beach
 			// slab (top y=5) + a slope triangle bridging them + rounded end caps + a
 			// small filler circle at the origin joint.
 			parts.push(g3(new Rectangle(-w, -1, w, 14, false)));
@@ -180,7 +178,7 @@ export function buildTerrainParts(
 	// ISLAND reuses LAND geometry (IB2 LAND is already a centered platform).
 	if (terrainType === TERRAIN_LAND || terrainType === TERRAIN_ISLAND) {
 		if (size === SIZE_XLARGE) {
-			// IB3 XLARGE world — LARGE geometry scaled ~1.5x horizontally.
+			// XLARGE world — LARGE geometry scaled ~1.5x horizontally.
 			parts.push(g(new Rectangle(-371.55, 12, 743.1, 12.5, false)));
 			parts.push(g(new Circle(-371.1, 18.25, 6.25, false)));
 			parts.push(g(new Circle(371.1, 18.25, 6.25, false)));
@@ -199,7 +197,7 @@ export function buildTerrainParts(
 		}
 	} else if (terrainType === TERRAIN_BOX) {
 		if (size === SIZE_XLARGE) {
-			// IB3 XLARGE box — LARGE box scaled ~1.5x.
+			// XLARGE box — LARGE box scaled ~1.5x.
 			parts.push(g(new Rectangle(-450, -270, 900, 60, false)));
 			parts.push(g(new Rectangle(-450, -270, 60, 345, false)));
 			parts.push(g(new Rectangle(390, -270, 60, 345, false)));
@@ -228,7 +226,7 @@ export function buildTerrainParts(
 
 /**
  * The camera-clamp / cloud-spawn world extent for a size + terrainType,
- * faithful to ControllerSandbox.GetMinX/MaxX/MinY/MaxY (:680-714). MaxY depends
+ * faithful to ControllerSandbox.GetMinX/MaxX/MinY/MaxY. MaxY depends
  * on terrainType: BOX clamps tighter (SMALL=15 else 30); otherwise it scales
  * with size (LARGE=160 / MEDIUM=100 / SMALL=40).
  */
@@ -236,11 +234,11 @@ export function computeBounds(
 	settings: Pick<SandboxState, "size" | "terrainType"> & { groundStyle?: number },
 ): { minX: number; maxX: number; minY: number; maxY: number } {
 	const { size, terrainType } = settings;
-	// IB3 has no camera clamp (free camera). Give a generous extent that contains
-	// the (much larger) IB3 ground plus room to fly, scaled with the half-width.
+	// Style-1 ground is much larger; give a generous extent that contains it plus
+	// room to fly, scaled with the half-width.
 	if ((settings.groundStyle ?? GROUND_STYLE_IB2) === GROUND_STYLE_IB3) {
-		const w = IB3_HALF[ib3SizeIndex(size)];
-		return { minX: -(w + 60), maxX: w + 60, minY: -(w + 60), maxY: 60 + ib3SizeIndex(size) * 20 };
+		const w = SHORE_HALF_WIDTH[shoreSizeIndex(size)];
+		return { minX: -(w + 60), maxX: w + 60, minY: -(w + 60), maxY: 60 + shoreSizeIndex(size) * 20 };
 	}
 	// XLARGE extends the LARGE clamp ~1.5x (matches the scaled terrain above).
 	const minX = size === SIZE_XLARGE ? -420 : size === SIZE_LARGE ? -280 : size === SIZE_MEDIUM ? -150 : -50;
@@ -258,7 +256,7 @@ export function computeBounds(
 /**
  * The world-Y of the ground's WALK/REST surface for a given sandbox — the level
  * a fresh water surface should default to so water never covers the ground top
- * (water fills y > height, +y down). IB3 SHORE/ISLAND top out at y=-1; IB2 LAND/
+ * (water fills y > height, +y down). Style-1 SHORE/ISLAND top out at y=-1; classic LAND/
  * ISLAND at y=12; a BOX's floor top is y=10 (y=15 at XLARGE); EMPTY has no ground
  * (0, an arbitrary level). Used to seed the default water height per shape.
  */
@@ -268,10 +266,10 @@ export function groundTopY(
 	const { terrainType, size } = settings;
 	if (terrainType === TERRAIN_EMPTY) return 0;
 	if ((settings.groundStyle ?? GROUND_STYLE_IB2) === GROUND_STYLE_IB3 && terrainType !== TERRAIN_BOX) {
-		return -1; // IB3 SHORE / ISLAND surface
+		return -1; // style-1 SHORE / ISLAND surface
 	}
 	if (terrainType === TERRAIN_BOX) return size === SIZE_XLARGE ? 15 : 10; // box floor top
-	return 12; // IB2 LAND / ISLAND slab top
+	return 12; // classic LAND / ISLAND slab top
 }
 
 /**
@@ -291,8 +289,8 @@ export function createDefaultSandboxState(): SandboxState {
 	const base = { ...DEFAULT_SANDBOX_SETTINGS };
 	// physicsEngine defaults to 0 (IB2 / Box2DFlash 2.0.2) — the classic engine —
 	// as the neutral core/test baseline. The UI's "enter sandbox" entry points bump
-	// a FRESH (non-imported) sandbox to engine 2 (Box2D 3) via createSandboxState()
-	// below; imports pin their own engine (IB3 -> 1, old codes -> 0).
+	// a FRESH (non-imported) sandbox to engine 2 (Box2D 3) via createSandboxState
+	// below; imports pin their own engine (IncrediBots 3 -> 1, old codes -> 0).
 	// Seed the (disabled) water surface at the ground top so a first enable of
 	// water doesn't submerge the terrain.
 	return {

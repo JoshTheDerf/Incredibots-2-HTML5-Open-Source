@@ -46,11 +46,11 @@ export function useCanvasKeyboard(deps: {
 
 	// Arrow keys currently held for editing-phase camera pan (Ctrl = fast). Applied
 	// per ticker frame in drawFrame so pan speed is frame-based like the legacy
-	// per-frame m_drawXOff step (ControllerGame.as:6795-6835).
+	// per-frame m_drawXOff step.
 	const heldArrows = new Set<number>();
 
 	// True when the event originates from a text field, so global editor hotkeys
-	// don't hijack typing (legacy gated on m_sidePanel.EnteringInput(), :1890).
+	// don't hijack typing (legacy gated on m_sidePanel.EnteringInput, :1890).
 	function isTypingTarget(event: KeyboardEvent): boolean {
 		const t = event.target as HTMLElement | null;
 		if (!t) return false;
@@ -73,7 +73,7 @@ export function useCanvasKeyboard(deps: {
 
 	/**
 	 * Editor keyboard shortcuts — a faithful port of the legacy ControllerGame
-	 * keyPress editor bindings (:1890-1926), which used BARE keys (no modifier),
+	 * keyPress editor bindings, which used BARE keys (no modifier),
 	 * plus the modern Ctrl/Cmd combos users now expect. Returns true if the event
 	 * was handled. Only called while editing, not typing, and not mid-polygon-draw.
 	 *
@@ -190,7 +190,7 @@ export function useCanvasKeyboard(deps: {
 		}
 		const arrowKey = event.keyCode;
 		// Editing-phase fast camera pan (Ctrl = 3x): track held arrows; drawFrame does
-		// the per-frame pan (ControllerGame.as:6795-6835). preventDefault so the arrows
+		// the per-frame pan. preventDefault so the arrows
 		// don't scroll the page. Skipped while typing in a form field.
 		if (
 			game.sim.phase === "editing" &&
@@ -201,7 +201,7 @@ export function useCanvasKeyboard(deps: {
 			event.preventDefault();
 			return;
 		}
-		// Editor keyboard shortcuts (legacy ControllerGame.keyPress :1890-1926):
+		// Editor keyboard shortcuts (legacy ControllerGame.keyPress):
 		// undo/redo, tool selection, cut/copy/paste, delete, zoom, rotate, play —
 		// only while editing, not typing in a field, and not mid-polygon-draw.
 		if (game.sim.phase === "editing" && !isTypingTarget(event) && !polygonDraft.active()) {

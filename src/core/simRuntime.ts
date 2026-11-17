@@ -52,9 +52,9 @@ import { applyReplayFrame, replayBodies, replayCannonballs, replayStateSnapshot,
 // --- Physics simulation constants, mirrored from the legacy ControllerGame ---
 //
 // CreateWorld (ControllerGame.ts:6628) builds a b2World spanning
-// (-300,-200)..(300,200) with gravity from GetGravity() (ControllerGame.ts:6643,
+// (-300,-200)..(300,200) with gravity from GetGravity (ControllerGame.ts:6643,
 // returns b2Vec2(0, 15) — i.e. downward, +Y is down in world space) and
-// doSleep=true. The Update() step loop (ControllerGame.ts:584-585) advances the
+// doSleep=true. The Update step loop (ControllerGame.ts:584-585) advances the
 // world twice per frame: Step(1/60, 5) then Step(1/60, m_iterations) where
 // m_iterations=10 (ControllerGame.ts:88).
 const WORLD_AABB_LOWER = { x: -300.0, y: -200.0 };
@@ -67,11 +67,11 @@ const STEP_ITERATIONS = 10;
 // --- Live play-mode interaction constants (ControllerGame) ---
 //
 // Mouse joint: the drag constraint's max force is 300 * body mass, with the
-// simulation time step 1/30 (ControllerGame.m_timeStep :89; MouseDrag :1790-1791).
+// simulation time step 1/30 (ControllerGame.m_timeStep; MouseDrag).
 const MOUSE_JOINT_MAX_FORCE_FACTOR = 300.0;
 const MOUSE_JOINT_TIME_STEP = 1.0 / 30.0;
 // The GetBodyAtMouse pick box is a ±0.001 world-unit AABB around the cursor
-// (ControllerGame.GetBodyAtMouse :6968-6969).
+//.
 const MOUSE_PICK_HALF = 0.001;
 const MOUSE_PICK_MAX_COUNT = 10;
 
@@ -79,7 +79,7 @@ const MOUSE_PICK_MAX_COUNT = 10;
  * Select the physics backend for the run about to start, BEFORE the world is
  * built and any Part is Init'd (P1.5b-2b). The engine int comes from the
  * replay being played back (a replay pins the engine it recorded — legacy
- * CE/Jaybit replays lack the field and default to 0) or, for a normal sim,
+ * CE/replays lack the field and default to 0) or, for a normal sim,
  * from the design's sandbox.physicsEngine.
  *
  *   0 = IB2 (Box2DFlash 2.0.2, src/Box2D)   — the classic engine + module default
@@ -90,7 +90,7 @@ const MOUSE_PICK_MAX_COUNT = 10;
  *       (E3-4). The core never statically imports it (check:core).
  *
  * Engine 0 is the module default that every teardown (reset / stopReplay /
- * resetSessionForLoad / view-again) restores via resetPhysicsBackend(), so it
+ * resetSessionForLoad / view-again) restores via resetPhysicsBackend, so it
  * needs no explicit set here — leaving the active backend untouched for engine
  * 0 also lets tests inject a custom backend (a spy) for engine-0 runs. Engines
  * 1/2 are set explicitly and undone on the next teardown, so nothing leaks
@@ -110,7 +110,7 @@ export function applyPlayBackend(core: CoreInternals): void {
 	} else if (engine === 2) {
 		// Engine 2 (Box2D v3) is the async-loaded WASM backend the UI preloaded and
 		// registered via registerEngine2Backend. Use it when ready; otherwise (still
-		// loading / load failed) fall back to the nearest real engine (IB3 2.1a) and
+		// loading / load failed) fall back to the nearest real engine (2.1a) and
 		// tell the user (§C2, ENGINE-BOX2D3-PLAN.md E3-4).
 		const e2 = getEngine2Backend();
 		if (e2) {
@@ -147,7 +147,7 @@ export function resetPhysicsBackend(): void {
 
 /**
  * Free the live world through the backend that created it. Must run BEFORE
- * resetPhysicsBackend() in every teardown: engines 0/1 no-op (GC), but
+ * resetPhysicsBackend in every teardown: engines 0/1 no-op (GC), but
  * engine 2's wasm world leaks in linear memory unless b2DestroyWorld runs.
  */
 export function destroyLiveWorld(core: CoreInternals): void {
@@ -155,19 +155,19 @@ export function destroyLiveWorld(core: CoreInternals): void {
 }
 
 /**
- * Build a fresh b2World, mirroring ControllerGame.CreateWorld()
+ * Build a fresh b2World, mirroring ControllerGame.CreateWorld
  * (ControllerGame.ts:6628). Attaches the vendored ContactFilter (which honours
  * each shape's `collide` / group flags) and a b2ContactListener whose
  * Add/Remove drive (a) challenge "touching/touched" conditions and (b) the
- * Jaybit trigger dispatcher (ProcessTriggers) — both run synchronously inside
+ * trigger dispatcher (ProcessTriggers) — both run synchronously inside
  * world.Step. Condition callbacks run FIRST, matching the legacy
  * ControllerChallenge.ContactAdded which evaluates conditions then calls
- * super.ContactAdded -> ProcessTriggers (jaybit ControllerChallenge.as:305-319).
+ * super.ContactAdded -> ProcessTriggers (ControllerChallenge.as).
  */
 export function createWorld(core: CoreInternals): b2World {
 	// Gravity is read from the sandbox settings at world-creation time — the
 	// downward vector b2Vec2(0, sandbox.gravity), matching
-	// ControllerSandbox.GetGravity() (:716). Changing gravity via
+	// ControllerSandbox.GetGravity. Changing gravity via
 	// setSandboxSettings therefore takes effect only on the NEXT play (spec §4).
 	// The world (bounds + gravity + doSleep) is built through the physics
 	// backend seam (P1.5b); the 2.0-specific ContactFilter and the trigger/
@@ -178,7 +178,7 @@ export function createWorld(core: CoreInternals): b2World {
 		lowerY: WORLD_AABB_LOWER.y,
 		upperX: WORLD_AABB_UPPER.x,
 		upperY: WORLD_AABB_UPPER.y,
-		// IB3 superset: horizontal gravity (IB2 had none, so this is 0 unless a
+		// Horizontal gravity (IB2 had none, so this is 0 unless a
 		// design/IB3 import set it) + the restitution combine mode.
 		gravityX: core.state.sandbox.gravityX,
 		gravityY: core.state.sandbox.gravity,
@@ -189,9 +189,9 @@ export function createWorld(core: CoreInternals): b2World {
 	// runtime both need Box2D contact events. The engine installs its OWN
 	// contact filter + listener (P1.5b-2a) and translates its native contact
 	// event into an engine-neutral point (shape1/shape2 answering
-	// GetUserData(), and identity-comparable against a part's GetShape()).
+	// GetUserData, and identity-comparable against a part's GetShape).
 	// The hook bodies below are identical across engines: the listener is
-	// ALWAYS attached (jaybit ControllerGame.CreateWorld wires it
+	// ALWAYS attached (ControllerGame.CreateWorld wires it
 	// unconditionally); condition matching only runs while a challenge exists.
 	type ContactPoint = {
 		shape1: { GetUserData(): unknown };
@@ -203,12 +203,11 @@ export function createWorld(core: CoreInternals): b2World {
 			if (core.challenge) {
 				conditionsContactAdded(core.challenge, point, core.state.parts, core.cannonballs);
 			}
-			// Trigger dispatch (jaybit ControllerGame.ContactAdded :2462 ->
+			// Trigger dispatch (ControllerGame.ContactAdded ->
 			// ProcessTriggers(ud1, ud2, true)).
 			const cp = point as ContactPoint;
-			// Bomb impact marking (IB3 TriggerSystem.Process :37-50): record the
-			// live contact on any bomb shape's userData so
-			// Bomb.CheckImpactDetonation can arm on NEW impacts next Update.
+			// Bomb impact marking: tell any bomb involved who it touched so it
+			// can arm on NEW impacts next Update.
 			markBombImpact(cp.shape1.GetUserData(), cp.shape2.GetUserData(), true);
 			processTriggers(
 				core.state.parts,
@@ -220,9 +219,9 @@ export function createWorld(core: CoreInternals): b2World {
 			);
 		},
 		onRemove: (point): void => {
-			// jaybit ControllerGame.ContactRemoved :1257 -> ProcessTriggers(..., false).
+			// ControllerGame.ContactRemoved -> ProcessTriggers(..., false).
 			const cp = point as ContactPoint;
-			// Bomb impact unmarking (IB3 TriggerSystem.Process, contact-end path).
+			// Bomb impact unmarking (contact ended).
 			markBombImpact(cp.shape1.GetUserData(), cp.shape2.GetUserData(), false);
 			processTriggers(
 				core.state.parts,
@@ -245,7 +244,7 @@ export function createWorld(core: CoreInternals): b2World {
 /**
  * ProcessTriggers' cannon/text FIRE side-effect channel — the port of
  * `ControllerGame.keyInput(key, up, fromTrigger=true, partIndex)`
- * (:2225-2251) for the live sim. The part itself already reacted inside its
+ * for the live sim. The part itself already reacted inside its
  * DetermineTriggered, so this call ONLY records: when `up` (only up-events
  * persist — a cannon's fire IS its up-event) and the part at partIndex is a
  * TextPart/Cannon bound to `key`, push a TriggerPress record
@@ -264,8 +263,8 @@ function triggerKeyInput(core: CoreInternals, key: number, up: boolean, partInde
 /**
  * play: create the world, snapshot each part's edit transform (for reset),
  * assign collision groups and Init every part into the world, then mark the
- * sim running. Mirrors ControllerGame.playButton() (ControllerGame.ts:2715):
- * SetCollisionGroup per part (:2758) then Init(world) (:2764). Resuming from a
+ * sim running. Mirrors ControllerGame.playButton (ControllerGame.ts:2715):
+ * SetCollisionGroup per part then Init(world). Resuming from a
  * paused state just flips the phase back to running — the world is kept.
  */
 export function handlePlay(core: CoreInternals): void {
@@ -277,7 +276,7 @@ export function handlePlay(core: CoreInternals): void {
 	}
 
 	// Refuse the start when the robot is invalid, mirroring playButton's guard
-	// (ControllerGame.ts:2719-2721): CheckIfPartsFit(), starting only when
+	// (ControllerGame.ts:2719-2721): CheckIfPartsFit, starting only when
 	// `partsFit || playingReplay`. The fit-check is a no-op outside challenge
 	// play mode (checkIfPartsFit returns true unless session.playMode + build
 	// areas). A replay playback bypasses the check. The refuse path shows the
@@ -304,7 +303,7 @@ export function handlePlay(core: CoreInternals): void {
 	core.fractureSystem.reset();
 
 	// Challenge: reset every condition's isSatisfied before a fresh run and
-	// clear any prior outcome/score (ControllerChallenge.playButton :52-59).
+	// clear any prior outcome/score.
 	if (core.challenge) {
 		resetConditions(core.challenge);
 		core.challenge.outcome = "playing";
@@ -318,7 +317,7 @@ export function handlePlay(core: CoreInternals): void {
 	const world = createWorld(core);
 
 	// Snapshot the pre-play camera so reset can restore the view after a run that
-	// auto-panned/followed the robot (ControllerGame.playButton :2776-2777).
+	// auto-panned/followed the robot.
 	core.cameraSnapshot = { ...core.state.camera };
 
 	// Snapshot pre-play transforms so reset can restore them exactly.
@@ -335,7 +334,7 @@ export function handlePlay(core: CoreInternals): void {
 	});
 
 	// Init shapes/text first (ControllerGame.ts:2764-2767), then joints and
-	// thrusters (:2769-2773) — a JointPart's Init requires both its shapes to
+	// thrusters — a JointPart's Init requires both its shapes to
 	// already be initted (see FixedJoint.Init), so ordering matters.
 	//
 	// CRITICAL: the legacy play loop Inits ShapeParts in REVERSE allParts order
@@ -345,7 +344,7 @@ export function handlePlay(core: CoreInternals): void {
 	// (Circle.ts:104-109), so a group's shared body ORIGIN is whichever part is
 	// Init'd first — i.e. the LAST part of the group in parts order under the
 	// legacy reverse loop. Replay sync points were recorded against those
-	// legacy-origin bodies (GetPosition() of the reverse-first part), and are
+	// legacy-origin bodies (GetPosition of the reverse-first part), and are
 	// applied back by positional index via SetXForm. Iterating FORWARD here made
 	// the FORWARD-first part the origin instead, shifting every part in the group
 	// (visibly, the welded circles) by the delta between the two origin parts.
@@ -358,27 +357,25 @@ export function handlePlay(core: CoreInternals): void {
 		if (p instanceof JointPart || p instanceof Thrusters) p.Init(world);
 	}
 
-	// Trigger wiring pass (jaybit playButton :8760-8845): build each source
+	// Trigger wiring pass (playButton): build each source
 	// shape's dispatch table (targetPartIndex, action, slot) on its shape
 	// userData from CSV token matching. The legacy interleaves this with the
 	// two Init loops above; running it after ALL parts are Init'd is
 	// equivalent (the pushed part indices index state.parts, our allParts).
 	wireTriggers(core.state.parts);
 
-	// Water (IB3 GameControl.playButton :4054 waterControl.Init() + :4110-4126
-	// AddBody loop): build the water controller from the sandbox settings and
+	// Water: build the water controller from the sandbox settings and
 	// register every buoyant, non-destroyed ShapePart's body. Welded groups
 	// share a b2Body — WaterSystem's added-set is the addedToWater guard, and
 	// per-shape userData.isBuoyant handles mixed buoyant/non-buoyant groups.
-	// DEVIATION: cannonballs spawned mid-sim are NOT added to the water (IB3
-	// has no cannon; only ShapeParts ever join the controller).
+	// Cannonballs spawned mid-sim are NOT added to the water; only ShapeParts
+	// join the controller.
 	core.waterSystem = null;
 	if (core.state.sandbox.water.enabled && !core.replaySession) {
 		const ws = new WaterSystem(core.state.sandbox.water);
 		ws.init(world);
-		// (IB3's loop also skips IsDestroyed() parts; nothing is destroyed at
-		// play time here — bodies destroyed later (bombs) are unlinked by
-		// b2World.DestroyBody's controller cleanup.)
+		// (Nothing is destroyed at play time here — bodies destroyed later
+		// (bombs) are unlinked by b2World.DestroyBody's controller cleanup.)
 		for (const p of core.state.parts) {
 			if (p instanceof ShapePart && p.buoyant) {
 				ws.addBody(p.GetBody());
@@ -432,8 +429,8 @@ export function handlePause(core: CoreInternals): void {
 
 /**
  * reset: tear the world down, restore each part's pre-play edit transform, and
- * return to editing. Mirrors ControllerGame.resetButton() (ControllerGame.ts:2803):
- * UnInit every part (:2815) and go back to the pre-sim state.
+ * return to editing. Mirrors ControllerGame.resetButton (ControllerGame.ts:2803):
+ * UnInit every part and go back to the pre-sim state.
  */
 export function handleReset(core: CoreInternals): void {
 	if (core.state.sim.phase === "editing") return;
@@ -450,7 +447,7 @@ export function handleReset(core: CoreInternals): void {
 	// next play (they kept their state.parts slot — see ConsumeForFracture).
 	core.simFragments = [];
 	core.fractureSystem.reset();
-	// Water system dies with the world (WaterControl.UnInit).
+	// Water system dies with the world.
 	core.waterSystem = null;
 	// Restore the engine-0 backend so this run's engine selection can't leak
 	// into the next play/session/test (P1.5b-2b).
@@ -468,7 +465,7 @@ export function handleReset(core: CoreInternals): void {
 	// during editing is a no-op there), so leave replaySession alone here.
 	core.recording = null;
 	// Restore the pre-play camera so an auto-panned/followed run returns the view
-	// to where the user left it (ControllerGame.resetButton :2813-2814).
+	// to where the user left it.
 	const camera = core.cameraSnapshot ?? core.state.camera;
 	core.cameraSnapshot = null;
 	core.state = {
@@ -483,7 +480,7 @@ export function handleReset(core: CoreInternals): void {
 	core.markChanged();
 
 	// Challenge: clear the run outcome/score and reset condition flags so the
-	// next play starts fresh (conditions are also reset on play :52-59).
+	// next play starts fresh (conditions are also reset on play).
 	if (core.challenge) {
 		core.challenge.outcome = null;
 		core.challenge.score = null;
@@ -523,7 +520,7 @@ export function cameraFocusPart(core: CoreInternals): ShapePart | null {
  * transform is `screen = world*scale - drawXOff` with the focus pinned at
  * ZOOM_FOCUS (400,310) in the fixed 800px stage. GameCanvas's transform is
  * `screen = canvas/2 + world*scale - offset`, so pinning the focus to the
- * canvas centre means offset = worldCentre*scale. NaN guard mirrors :1241-1244.
+ * canvas centre means offset = worldCentre*scale. NaN guard mirrors.
  * No-op during replay playback (the replay owns the camera then) and when no
  * part is focused. Mutates state.camera in place (called inside the step loop).
  */
@@ -551,12 +548,12 @@ export function handleCamera(core: CoreInternals): void {
 
 /**
  * keyInput: a live keyboard event during the running sim (ControllerGame.
- * keyInput :1868-1883). Forwards KeyInput(key, up, playingReplay) to EVERY
+ * keyInput). Forwards KeyInput(key, up, playingReplay) to EVERY
  * part — setting each part's live control flags (revolute/prismatic motor
  * direction, thruster on/off, cannon fire, text toggle), which the per-step
  * Update reads — and records ONLY text-display / cannon-fire keys (on key up,
  * when not replaying) into the replay stream. `keyPress` gates this on
- * !paused && !playingReplay (:1885-1888); we gate on the running phase.
+ * !paused && !playingReplay; we gate on the running phase.
  */
 export function handleKeyInput(core: CoreInternals, key: number, up: boolean): void {
 	if (core.state.sim.phase !== "running") {
@@ -565,7 +562,7 @@ export function handleKeyInput(core: CoreInternals, key: number, up: boolean): v
 		// "sticks" — driving the motor forever on resume. Cannon fire and text
 		// toggle treat key-UP as their trigger ACTION, so those parts (and the
 		// replay recording, which only covers their keys) stay running-only,
-		// matching the legacy keyPress gate (:1885-1888).
+		// matching the legacy keyPress gate.
 		if (up && core.state.sim.phase === "paused") {
 			const replaying = core.replaySession !== null;
 			for (const p of core.state.parts) {
@@ -613,7 +610,7 @@ export function bodyAtMouse(core: CoreInternals, worldX: number, worldY: number)
 	);
 	for (const s of shapes) {
 		const ud = (s.GetUserData() ?? {}) as { undragable?: boolean; isPiston?: number };
-		// Both engine handles expose GetBody() (2.0 b2Shape / 2.1a b2Fixture).
+		// Both engine handles expose GetBody (2.0 b2Shape / 2.1a b2Fixture).
 		const body = s.GetBody();
 		if (!body) continue;
 		const backend = getPhysicsBackend();
@@ -698,7 +695,7 @@ export function applySimFractures(core: CoreInternals, world: b2World): void {
 
 	// A shatter is not reproducible by the deterministic sync-point replay:
 	// fracturing is OFF during playback, and consuming a parent destroys its body,
-	// which shifts the position-ordered replayBodies() list captured in later sync
+	// which shifts the position-ordered replayBodies list captured in later sync
 	// points (fragments live in simFragments, outside state.parts, and are never
 	// recorded). Recording a run that fractured would desync on playback, so mark
 	// this recording non-saveable — same guard the frame/cannonball caps use.
@@ -732,7 +729,7 @@ export function applySimFractures(core: CoreInternals, world: b2World): void {
 
 /**
  * step: advance the world by `frames` (default 1). Each frame does the two
- * Box2D sub-steps the legacy Update() loop runs (ControllerGame.ts:584-585):
+ * Box2D sub-steps the legacy Update loop runs (ControllerGame.ts:584-585):
  * a warm-up Step(1/60, 5) then Step(1/60, 10). After stepping, sync each
  * ShapePart's centerX/centerY/angle from its body so the renderer (which draws
  * from those fields via GetVertices/centerX) shows the live body pose.
@@ -766,9 +763,9 @@ export function handleStep(core: CoreInternals, frames: number): void {
 			continue;
 		}
 
-		// NORMAL SIM. Mirror the legacy per-frame Update() order: pan the camera
+		// NORMAL SIM. Mirror the legacy per-frame Update order: pan the camera
 		// to the focused part (HandleCamera, called before MouseDrag/HandleKey
-		// when !paused && autoPanning :549-551), then drive every part's live
+		// when !paused && autoPanning), then drive every part's live
 		// control from the held-key flags (HandleKey's parts.Update loop
 		// :1187-1189), then break over-stressed joints (CheckForBreakage
 		// :556-559), and finally the two Box2D sub-steps.
@@ -778,7 +775,7 @@ export function handleStep(core: CoreInternals, frames: number): void {
 		}
 		// A bomb detonating (in the Update loop above) destroys its body — or
 		// its fixture off a welded body — shifting the position-ordered
-		// replayBodies() list captured in later sync points: the same
+		// replayBodies list captured in later sync points: the same
 		// non-reproducibility as a fracture (see applySimFractures), so mark
 		// the recording non-saveable.
 		if (core.recording && core.recording.canSave) {
@@ -815,11 +812,11 @@ export function handleStep(core: CoreInternals, frames: number): void {
 
 		// Tutorial per-frame milestones (H1) + physics win (H2). The base
 		// tutorials (Tank/Shapes/Car/Jumpbot/Dumpbot/Catapult) win via a
-		// per-frame body-position check in their ChallengeOver(); the sandbox
+		// per-frame body-position check in their ChallengeOver; the sandbox
 		// tutorials (RubeGoldberg/NewFeatures) also fire dialog milestones from
-		// a per-frame position check in Update() (dialog 81 / 89). Both are
+		// a per-frame position check in Update (dialog 81 / 89). Both are
 		// evaluated here each non-replay sim frame while a tutorial is active,
-		// exactly where the legacy Update()/ChallengeOver() ran.
+		// exactly where the legacy Update/ChallengeOver ran.
 		if (core.tutorialMachine) {
 			tutorialFrameProgress(core);
 			if (!core.tutorialWonFired && tutorialChallengeOver(core.tutorialMachine.levelIndex, core.state.parts)) {
@@ -834,8 +831,8 @@ export function handleStep(core: CoreInternals, frames: number): void {
 		}
 
 		// Challenge: evaluate every win + loss condition this frame
-		// (ControllerChallenge.Update :23-30), then check for win/loss. The base
-		// loop pauses + records the outcome when ChallengeOver() first fires
+		//, then check for win/loss. The base
+		// loop pauses + records the outcome when ChallengeOver first fires
 		// (ControllerGame.ts:738-772). obj-5 "touching" was reset to false at the
 		// top of each Condition.Update, then re-set by the frame's contacts;
 		// obj-6 "touched" latches. Contacts arrived during world.Step via the
@@ -843,9 +840,9 @@ export function handleStep(core: CoreInternals, frames: number): void {
 		if (core.challenge) {
 			updateConditions(core.challenge, core.state.parts, core.cannonballs);
 			if (challengeOver(core.challenge)) {
-				// ControllerGame :743 shows the score window only when actually WON;
+				// ControllerGame shows the score window only when actually WON;
 				// otherwise (an immediate loss) it's a failure. GetScore uses the
-				// frame counter at the moment of win (:749-751).
+				// frame counter at the moment of win.
 				if (wonChallenge(core.challenge)) {
 					core.challenge.outcome = "won";
 					core.challenge.score = getScore(frame);
@@ -864,7 +861,7 @@ export function handleStep(core: CoreInternals, frames: number): void {
 	}
 
 	// The bodies now hold the live transforms; Draw.DrawWorld reads them via
-	// GetBody().GetXForm() (Draw.ts:456), so no part-field sync is needed here.
+	// GetBody.GetXForm (Draw.ts:456), so no part-field sync is needed here.
 	core.state = {
 		...core.state,
 		// On a win/loss the base loop pauses the sim (ControllerGame.ts:740).
@@ -886,9 +883,9 @@ export function handleStep(core: CoreInternals, frames: number): void {
 	core.markChanged();
 	if (core.challenge) core.syncChallenge();
 
-	// Tutorial win trigger: the base loop sets wonChallenge when ChallengeOver()
+	// Tutorial win trigger: the base loop sets wonChallenge when ChallengeOver
 	// first returns true (ControllerGame.ts:738-739); the tutorial's Update then
-	// shows its win dialog (e.g. ControllerTank.Update :309-313). We fire it via
+	// shows its win dialog (e.g. ControllerTank.Update). We fire it via
 	// the challenge outcome when a tutorial+challenge is active.
 	if (core.tutorialMachine && core.challenge && core.challenge.outcome === "won" && !core.tutorialWonFired) {
 		core.notifyTutorial({ type: "won" });

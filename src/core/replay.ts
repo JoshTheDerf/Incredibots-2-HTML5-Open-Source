@@ -4,9 +4,9 @@
 // Sources (see docs/PORT-SPEC-tutorials-replays.md §B):
 //   - src/Game/Replay.ts, src/Game/ReplaySyncPoint.ts, src/Game/CameraMovement.ts,
 //     src/Game/KeyPress.ts
-//   - src/Game/ControllerGame.ts: AddSyncPoint (:792), ComputeReplaySplines (:822),
-//     SyncReplay (:965), SyncReplay2 (:984), MoveCameraForReplay (:777), the
-//     play-start reset (:2728) and the per-frame step loop (:576).
+//   - src/Game/ControllerGame.ts: AddSyncPoint, ComputeReplaySplines,
+//     SyncReplay, SyncReplay2, MoveCameraForReplay, the
+//     play-start reset and the per-frame step loop.
 //
 // DETERMINISM CONTRACT (do not "improve"):
 //   - Recording captures THREE parallel streams while NOT playing a replay:
@@ -58,7 +58,7 @@ export interface CameraMovement {
 	/**
 	 * IB3 replays only: this movement marks the camera focus BREAKING (the user
 	 * cleared/lost the focus part). After it, playback stops live focus-following
-	 * and honors the recorded offsets (IB3 Replay.SyncCamera :125-127). Absent /
+	 * and honors the recorded offsets (Replay.SyncCamera). Absent /
 	 * false for native IB2 replays, which record a dense per-frame camera stream.
 	 */
 	brokeFocus?: boolean;
@@ -66,12 +66,12 @@ export interface CameraMovement {
 
 /**
  * A recorded text-display / cannon-fire key at a frame (src/Game/KeyPress.ts).
- * `partIndex` present marks a TriggerPress (Jaybit Game/TriggerPress.as; the
+ * `partIndex` present marks a TriggerPress (the
  * port keeps these as plain records): the key was fired BY A TRIGGER on the part at that
  * index of the play-time parts array, and playback routes the KeyInput to
  * exactly that one part instead of fanning out to every part bound to the key.
  * Serialization (Wave 3a): after `frame:int, key:int`, a TriggerPress writes
- * sentinel -2 then partIndex (Database.as:3111-3114 / 1880-1902).
+ * sentinel -2 then partIndex.
  */
 export interface KeyPress {
 	frame: number;
@@ -110,13 +110,13 @@ export interface ReplayData {
 	/**
 	 * The physics engine this replay ran under (P1.5b-2b): 0 = IB2 (Box2DFlash
 	 * 2.0.2) | 1 = IB3 (2.1a). Playback selects the SAME backend so a bot tuned
-	 * on one engine reproduces exactly. Optional: replays lacking it (CE / Jaybit
+	 * on one engine reproduces exactly. Optional: replays lacking it (older
 	 * legacy exports) default to 0, the classic engine (see replaySerialization).
 	 */
 	physicsEngine?: number;
 	/**
 	 * IB3 replays only: play the camera by LIVE-FOLLOWING the camera-focus part
-	 * each frame (IB3 records a sparse camera stream and relies on the live follow
+	 * each frame (records a sparse camera stream and relies on the live follow
 	 * during playback), honoring `brokeFocus` markers in cameraMovements. Native
 	 * IB2 replays leave this false and drive the camera purely from the dense
 	 * recorded stream.
@@ -214,7 +214,7 @@ export function addSyncPoint(
  * displayKey or a Cannon's fireKey and that we're NOT playing a replay. At most
  * one KeyPress per keyInput call (the legacy `recorded` guard). Passing
  * `partIndex` records a TriggerPress (a trigger-fired cannon/text event,
- * ControllerGame.keyInput :2246 `new TriggerPress(frameCounter, key, partIndex)`).
+ * ControllerGame.keyInput `new TriggerPress(frameCounter, key, partIndex)`).
  */
 export function recordKeyPress(rec: RecordingBuffers, frame: number, key: number, partIndex?: number): void {
 	if (partIndex != null) rec.keyPresses.push({ frame, key, partIndex });
@@ -256,7 +256,7 @@ export function finalizeReplay(rec: RecordingBuffers, numFrames: number): Replay
  * over the sync points for one channel — type 0 = x, 1 = y, 2 = angle — via
  * tridiagonal Gaussian elimination + back-substitution. Output is shaped
  * [coeff 0..3][segment][bodyIndex]. Angle deltas whose magnitude exceeds 20 are
- * unwrapped to a shortest-arc delta (:846-856, :929-939).
+ * unwrapped to a shortest-arc delta.
  *
  * This is a LINE-FOR-LINE port of the legacy math — do not simplify, or stored
  * replays visibly drift.
@@ -549,7 +549,7 @@ export interface ReplayTick {
 	/**
 	 * Text-display / cannon-fire key records to fire this frame (in order). A
 	 * record carrying `partIndex` is a TriggerPress — the caller routes it to
-	 * exactly that one part (ControllerGame.keyInput playback :2238-2241).
+	 * exactly that one part (ControllerGame.keyInput playback).
 	 */
 	keyPresses: KeyPress[];
 	/** True once frame >= numFrames — the caller should pause playback. */

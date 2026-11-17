@@ -1,12 +1,12 @@
-// IB3 merge P1 — native persistence of the new IB3 core-data-model fields:
+// Native persistence of the water / buoyancy fields:
 //
-//   1. SandboxSettings water fields (IB3 Control/SandboxSettings.as:37-59)
+//   1. SandboxSettings water fields
 //      round-trip through the native robot AND challenge formats.
-//   2. ShapePart.buoyant / PrismaticJoint.buoyant (IB3 ShapePart.as:25 /
-//      SlidingJoint.as:73) round-trip, buoyant=false preserved.
+//   2. ShapePart.buoyant / PrismaticJoint.buoyant round-trip, buoyant=false
+//      preserved.
 //   3. Legacy codes (no IB3 props in the AMF payload) load with the exact
-//      defaults: waterEnabled FALSE (IB2 override of IB3's ENABLED_DEFAULT
-//      true — existing sandboxes keep their behavior) and buoyant TRUE.
+//      defaults: waterEnabled FALSE (existing sandboxes keep their behaviour)
+//      and buoyant TRUE.
 //   4. Pre-existing fixture blobs (race.dat challenge, robot.dat robot)
 //      decode with the same defaults — proof old data is untouched.
 
@@ -35,7 +35,7 @@ const robotBlob = () => readFileSync(join(__dirname, "../resource/robot.dat"));
 function waterySettings(): SandboxSettings {
 	const s = new SandboxSettings(9.8, 2, 1, 3, 0, 10, 20, 30);
 	s.waterEnabled = true;
-	s.waterType = SandboxSettings.WATER_TYPE_WAVE; // 1 (WaterControl.as:21)
+	s.waterType = SandboxSettings.WATER_TYPE_WAVE; // 1
 	s.waterDensity = 35;
 	s.waterHeight = 12.5;
 	s.waterColor = 0x2266aa;
@@ -65,9 +65,9 @@ function expectWaterySettings(s: SandboxSettings): void {
 }
 
 function expectDefaultWater(s: SandboxSettings): void {
-	// IB2 override: waterEnabled FALSE (IB3 WaterControl.ENABLED_DEFAULT is true).
+	// waterEnabled defaults FALSE.
 	expect(s.waterEnabled).toBe(false);
-	// IB3 defaults (WaterControl.as consts + Util.as WC*Default).
+	// Remaining defaults.
 	expect(s.waterType).toBe(SandboxSettings.WATER_TYPE_TIDE);
 	expect(s.waterDensity).toBe(20);
 	expect(s.waterHeight).toBe(0);
@@ -255,7 +255,7 @@ describe("codes missing the IB3 AMF props load with defaults", () => {
 		const parts = nonBuoyantRobot();
 		const settings = waterySettings();
 		// Strip the IB3-era own-properties so the AMF payload looks pre-merge
-		// (the same technique jaybit-serialization.test.ts uses for CE payloads).
+		// (the same technique export-format.test.ts uses for CE payloads).
 		for (const p of parts) delete (p as any).buoyant;
 		for (const key of Object.keys(settings).filter((k) => k.startsWith("water"))) {
 			delete (settings as any)[key];

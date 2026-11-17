@@ -153,9 +153,8 @@ export class b2CircleShape extends b2Shape
 	}
 
 	/// @see b2Shape::ComputeSubmergedArea
-	/// Backport of Box2DFlash 2.1a b2CircleShape.ComputeSubmergedArea
-	/// (ib3-decompiled/scripts/Box2D/Collision/Shapes/b2CircleShape.as:104-127),
-	/// with m_p renamed to the 2.0.2 m_localPosition.
+	/// Backport of Box2DFlash 2.1a b2CircleShape.ComputeSubmergedArea (zlib
+	/// licence), using the 2.0.2 m_localPosition for the circle centre.
 	public ComputeSubmergedArea(normal:b2Vec2, offset:number, xf:b2XForm, c:b2Vec2) : number {
 		// p = b2Math.MulX(xf, m_p) — the circle centre in world space.
 		var tMat:b2Mat22 = xf.R;

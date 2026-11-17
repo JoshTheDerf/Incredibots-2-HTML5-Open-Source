@@ -6,9 +6,10 @@
 // ControlKeyAction TEXT_TYPE) plus the shared setColour.
 import { computed, ref, watch } from "vue";
 import { useGameStore } from "../../gameStore";
-import { useColourField } from "../../composables/useColourField";
+import PartColourField from "./PartColourField.vue";
 import IbButton from "../IbButton.vue";
 import { keyToLabel, labelToKey } from "../../keyLabels";
+import KeyField from "./KeyField.vue";
 
 const game = useGameStore();
 const sel = computed(() => game.edit.selectedPart);
@@ -40,19 +41,16 @@ const scaleWithZoom = computed({
 	get: () => sel.value?.scaleWithZoom ?? true,
 	set: (v: boolean) => game.dispatch({ type: "setTextScaleWithZoom", partIds: ids.value, value: v }),
 });
-// IB3 TextPart.angle: stored in radians, edited in degrees.
+// TextPart.angle: stored in radians, edited in degrees.
 const angleDeg = computed({
 	get: () => Math.round(((sel.value?.angle ?? 0) * 180) / Math.PI),
 	set: (v: number) => game.dispatch({ type: "setTextAngle", partIds: ids.value, value: (Number(v) * Math.PI) / 180 }),
 });
-// IB3 TextPart.visibleOnStart: a key-toggled text starts shown.
+// TextPart.visibleOnStart: a key-toggled text starts shown.
 const visibleOnStart = computed({
 	get: () => sel.value?.visibleOnStart ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setTextVisibleOnStart", partIds: ids.value, value: v }),
 });
-
-// TextPart has no opacity field; setColour ignores opacity for text.
-const { localColour, applyColour } = useColourField({ withOpacity: false });
 </script>
 
 <template>
@@ -73,7 +71,7 @@ const { localColour, applyColour } = useColourField({ withOpacity: false });
 		</div>
 
 		<UFormField label="Display Text Key:" class="field">
-			<UInput v-model="displayKey" size="xs" :disabled="alwaysVisible" class="key-input" />
+			<KeyField v-model="displayKey" :disabled="alwaysVisible" />
 		</UFormField>
 
 		<div class="checkboxes">
@@ -85,10 +83,7 @@ const { localColour, applyColour } = useColourField({ withOpacity: false });
 		</UFormField>
 
 		<UFormField label="Color" class="field">
-			<div class="colour-row">
-				<input v-model="localColour" type="color" class="colour-swatch" />
-			</div>
-			<IbButton family="blue" label="Change Color" class="colour-apply" @click="applyColour" />
+			<PartColourField />
 		</UFormField>
 
 		<div class="order-buttons">
@@ -137,27 +132,8 @@ const { localColour, applyColour } = useColourField({ withOpacity: false });
 	gap: 8px;
 }
 
-.colour-row {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-}
 
-.colour-swatch {
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	border: 1px solid var(--ib-purple);
-	border-radius: 6px;
-	background: none;
-	cursor: pointer;
-	flex-shrink: 0;
-}
 
-.colour-apply {
-	margin-top: 4px;
-	align-self: flex-start;
-}
 
 .order-buttons {
 	display: flex;

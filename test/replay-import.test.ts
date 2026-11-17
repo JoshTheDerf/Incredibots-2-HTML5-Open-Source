@@ -55,7 +55,7 @@ describe("importReplay round-trips the bundled robot into a fresh core", () => {
 	});
 });
 
-describe("importReplay applies the BUNDLED sandbox settings (Jaybit ControllerSandbox.settings = robot.settings)", () => {
+describe("importReplay applies the BUNDLED sandbox settings (bundled settings replace the session's)", () => {
 	it("rebuilds the terrain from the recording's settings so a TriggerPress partIndex still routes to the cannon", async () => {
 		// Source core: default SMALL LAND, switched to BOX terrain (4 terrain parts
 		// vs LAND's 3 — a 1-part index shift that would break TriggerPress routing

@@ -9,10 +9,10 @@ import ui from '@nuxt/ui/vite';
 // Vite does not, so we pull them in explicitly for the browser bundle.
 export default defineConfig(({ command }) => ({
     // DEV: served under /ib2/ on thederf.com (Caddy reverse-proxies this dev
-    // server; see ../compose/caddy/Caddyfile). The prefix is NOT stripped, so Vite
+    // server; see ../../compose/caddy/Caddyfile). The prefix is NOT stripped, so Vite
     // must own the full /ib2/ path for its assets, HMR socket, and dep pre-bundles.
     // BUILD (GitHub Pages): a RELATIVE base so the site works at any deploy path
-    // (project-page subpath, custom domain, or /legacy) without hardcoding the repo
+    // (project-page subpath, custom domain, RingStack) without hardcoding the repo
     // name — each entry's assets are referenced relative to its own HTML.
     base: command === 'serve' ? '/ib2/' : './',
     plugins: [
@@ -20,8 +20,7 @@ export default defineConfig(({ command }) => ({
             include: ['zlib', 'buffer', 'util', 'stream'],
             globals: { Buffer: true, process: true },
         }),
-        // Vue + Nuxt UI shell (src/ui/*) binds to the headless core; the
-        // legacy Pixi game entry (src/index.ts) does not use this plugin.
+        // Vue + Nuxt UI shell (src/ui/*) binds to the headless core.
         vue(),
         ui({
             // `router: false` is required — this app has no vue-router.
@@ -89,13 +88,13 @@ export default defineConfig(({ command }) => ({
         outDir: 'dist',
         // These assets are large binary blobs; don't inline any of them.
         assetsInlineLimit: 0,
-        // Two deployed entries: the Vue app at the site root (index.html) and the
-        // original Pixi build at /legacy/ (legacy/index.html). ui-gallery.html is a
-        // dev-only tool and is intentionally excluded from the production build.
+        // One deployed entry: the Vue app (index.html). The original Pixi GUI
+        // build (/legacy/) was removed along with the original game's art and
+        // audio. ui-gallery.html is a dev-only tool and is intentionally excluded
+        // from the production build.
         rollupOptions: {
             input: {
                 main: fileURLToPath(new URL('./index.html', import.meta.url)),
-                legacy: fileURLToPath(new URL('./legacy/index.html', import.meta.url)),
             },
         },
     },

@@ -22,6 +22,7 @@ import CannonProps from "./CannonProps.vue";
 import BombProps from "./BombProps.vue";
 import TextProps from "./TextProps.vue";
 import MultiEditPanel from "./MultiEditPanel.vue";
+import PartLooks from "./PartLooks.vue";
 import AdvancedWindow from "./AdvancedWindow.vue";
 import { ref } from "vue";
 
@@ -76,7 +77,7 @@ const panelKind = computed<PanelKind>(() => {
 });
 
 // >1 part selected -> the group-edit panel replaces the single-part sub-panels
-// (Jaybit's four "Edit Shapes/Joints/Thrusters/Cannons" buttons + MultiEditWindow).
+// (four "Edit Shapes/Joints/Thrusters/Cannons" buttons + MultiEditWindow).
 const isMultiSelect = computed(() => selectionCount.value > 1);
 
 // Header text mirrors the legacy m_shapeHeader/m_jointHeader/etc — the
@@ -152,7 +153,7 @@ function clearSelection(): void {
 	game.dispatch({ type: "clearSelection" });
 }
 
-// The Advanced pop-up window (Jaybit AdvancedPropertiesWindow / AdvancedCannonWindow).
+// The Advanced pop-up window (AdvancedPropertiesWindow / AdvancedCannonWindow).
 // Every single-part panel carries an "Advanced" button (m_advancedButton_*); the
 // window's layout is chosen from the selected part kind inside AdvancedWindow.
 const advancedOpen = ref(false);
@@ -202,6 +203,9 @@ const advancedOpen = ref(false);
 					<CannonProps v-else-if="panelKind === 'cannon'" />
 					<BombProps v-else-if="panelKind === 'bomb'" />
 					<TextProps v-else-if="panelKind === 'text'" />
+
+					<!-- Per-part cosmetics (single and multi-select). -->
+					<PartLooks />
 
 					<!-- Advanced pop-up trigger (all single-part panels; the
 					     legacy per-panel "Advanced" button). Hidden for multi-select
@@ -370,7 +374,8 @@ const advancedOpen = ref(false);
    horizontally so Delete/Cut/Copy/Paste/Rotate wrap into one or two compact
    rows of auto-width pills instead of five full-width stacked buttons. */
 .inspector.is-mobile .inspector-header {
-	padding: 2px 4px 3px;
+	/* Clear the pink drag handle that overlaps the sheet's top edge. */
+	padding: 20px 4px 3px;
 }
 
 .inspector.is-mobile .inspector-body {
@@ -390,9 +395,9 @@ const advancedOpen = ref(false);
 	width: auto;
 	flex: 1 1 auto;
 	min-width: 0;
-	height: 30px;
-	padding: 0 8px;
-	font-size: 10px;
+	min-height: 34px;
+	padding: 2px 8px;
+	font-size: 12px;
 }
 
 /* Clear Selection stays full-width but sits in a tighter block. */

@@ -1,7 +1,7 @@
 // Characterization: editor drag moves the CONNECTED CLUSTER, not just the
 // selection — faithful to legacy MouseDrag, which seeds draggingParts with the
-// union of every selected part's GetAttachedParts() at drag start
-// (ControllerGame.ts:1443-1449 / CE ControllerGame.as:6121-6127): a shape drags
+// union of every selected part's GetAttachedParts at drag start
+// (ControllerGame.ts:1443-1449 / CE ControllerGame.as): a shape drags
 // its joints and everything jointed through them (joint ANCHORS move too), a
 // selected joint drags both its shapes' clusters, and a TextPart drags only
 // itself. The rigs are built through GameCore.dispatch exactly as the UI does
@@ -95,7 +95,7 @@ describe("connected-set move (legacy GetAttachedParts drag semantics)", () => {
 
 	it("rotating one jointed shape rotates the attached partner + joint anchor (cluster)", () => {
 		// Regression: rotateParts operated on the raw selection only, while moveParts
-		// (and legacy rotate) expand to GetAttachedParts(). Rotating one part of a
+		// (and legacy rotate) expand to GetAttachedParts. Rotating one part of a
 		// jointed assembly left its partner and the joint anchor behind, tearing it.
 		const { core, a, b, joint } = jointedRig();
 		const a0 = xyOf(core, a.id);

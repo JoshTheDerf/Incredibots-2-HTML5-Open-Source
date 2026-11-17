@@ -327,9 +327,8 @@ export class b2PolygonShape extends b2Shape
 	}
 
 	/// @see b2Shape::ComputeSubmergedArea
-	/// Backport of Box2DFlash 2.1a b2PolygonShape.ComputeSubmergedArea
-	/// (ib3-decompiled/scripts/Box2D/Collision/Shapes/b2PolygonShape.as, the
-	/// ComputeSubmergedArea override): clip the polygon against the surface
+	/// Backport of Box2DFlash 2.1a b2PolygonShape.ComputeSubmergedArea (zlib
+	/// licence): clip the polygon against the surface
 	/// plane and integrate the wet sub-polygon's area + centroid. m_vertices
 	/// here are the 2.0.2 body-local vertices, so the same math applies with
 	/// xf = the body transform. The fully-submerged branch computes

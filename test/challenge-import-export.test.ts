@@ -166,7 +166,7 @@ describe("GameCore.importChallenge — string import makes it the live session",
 		expect(st.challenge).not.toBeNull();
 		expect(st.challenge!.active).toBe(true);
 		// encodeChallenge defaults to EXPO_PUBLIC_EDITABLE, so this import opens in
-		// the challenge EDITOR (playMode=false), matching Jaybit's
+		// the challenge EDITOR (playMode=false), matching the
 		// processLoadedChallenge: playChallengeMode = !potentialChallengeEditable.
 		expect(st.challenge!.playMode).toBe(false);
 		expect(st.challenge!.playOnly).toBe(false);
@@ -204,8 +204,8 @@ describe("GameCore.importChallenge — string import makes it the live session",
 
 // --- Imported-challenge editability (exposure -> play vs edit mode) ----------
 //
-// Jaybit's Database.ImportChallenge (:275-308) reads the header exposure int and
-// ControllerGame.processLoadedChallenge (:8878-8884) sets
+// Database.ImportChallenge reads the header exposure int and
+// ControllerGame.processLoadedChallenge sets
 //   playChallengeMode = playOnlyMode = !potentialChallengeEditable.
 // So an editable-exposure challenge opens in the challenge EDITOR (fully
 // editable), an uneditable one opens locked play-only, and a legacy prefix-less
@@ -216,8 +216,8 @@ describe("GameCore.importChallenge — string import makes it the live session",
  * Splice a normal (prefixed) challenge export into a LEGACY, prefix-less code:
  * strip the version prefix + version UTF and write the header int as the CE-era
  * `allowEdit` value (<= 1). decodeChallengeFromHeaderedBytes then sees version
- * == null and routes to the Legacy2_24 reader (which reads the CE body and
- * ignores the appended 2.33 trailer). Faithful to codes exported by pre-Jaybit
+ * == null and routes to the classic-layout reader (which reads the CE body and
+ * ignores the appended 2.33 trailer). Faithful to codes exported by older
  * clients that carried no VERSION_PREFIX.
  */
 async function toLegacyPrefixlessCode(challenge: Challenge, allowEdit: number): Promise<string> {
@@ -290,7 +290,7 @@ describe("imported challenge editability follows the header exposure", () => {
 		const legacy = await toLegacyPrefixlessCode(sampleChallenge(), 1);
 
 		const meta = await decodeChallengeWithMeta(legacy);
-		expect(meta.version).toBe(null); // routed to the Legacy2_24 reader
+		expect(meta.version).toBe(null); // routed to the classic-layout reader
 		expect(meta.exposure.isEditable).toBe(true);
 
 		const core = new GameCore(createInitialState());

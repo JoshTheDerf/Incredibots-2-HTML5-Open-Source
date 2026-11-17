@@ -114,10 +114,9 @@ export class b2Shape
 	/// `dot(normal, p) = offset` (points with dot(normal,p) - offset < 0 are
 	/// "under water") and the world-space centroid of that area.
 	///
-	/// Backport of Box2DFlash 2.1a b2Shape.ComputeSubmergedArea (the IB3 water
-	/// controllers call this per fixture — ib3-decompiled/scripts/Box2D/Collision/
-	/// Shapes/*.as), adapted onto the 2.0.2 shape classes for the buoyancy /
-	/// tide / wave controllers in Dynamics/Controllers. Overridden by
+	/// Backport of Box2DFlash 2.1a b2Shape.ComputeSubmergedArea (zlib licence),
+	/// adapted onto the 2.0.2 shape classes for the water controller
+	/// (src/core/physics/Box2D20Backend.ts). Overridden by
 	/// b2CircleShape and b2PolygonShape; b2ConcaveArcShape inherits the polygon
 	/// implementation (an arc shape is approximated by its polygon hull — the
 	/// arc cut is small relative to the hull). The base returns 0 (no submerged

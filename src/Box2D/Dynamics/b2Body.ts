@@ -820,7 +820,7 @@ export class b2Body
 	public m_contactList:b2ContactEdge;
 
 	// Controller-edge list (Box2DFlash 2.1a b2Body.m_controllerList backport,
-	// for the IB3 water controllers in Dynamics/Controllers). Maintained by
+	// used by the water controller). Maintained by
 	// b2Controller.AddBody/RemoveBody; b2World.DestroyBody unlinks it.
 	public m_controllerList:b2ControllerEdge | null = null;
 

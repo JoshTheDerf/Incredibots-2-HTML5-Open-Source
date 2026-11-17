@@ -11,14 +11,14 @@ export class Cannon extends ShapePart {
   public fireKey: number;
   public strength: number;
   /**
-   * Comma-separated trigger names this cannon LISTENS to (Jaybit
-   * Cannon.as:26-32; persisted — a Cannon is a trigger TARGET, not a source,
+   * Comma-separated trigger names this cannon LISTENS to
+   * (persisted — a Cannon is a trigger TARGET, not a source,
    * so it does not read the inherited triggerName/Action fields).
    */
   public triggerList: string = "";
-  /** Runtime trigger-contact counter (Jaybit Cannon.as:26; NOT persisted). */
+  /** Runtime trigger-contact counter (NOT persisted). */
   public triggerTouches: number = 0;
-  /** Runtime destroyed flag set by TRIGGER_DESTROY (Cannon.as:22; NOT persisted). */
+  /** Runtime destroyed flag set by TRIGGER_DESTROY. */
   public isDestroyed: boolean = false;
 
   private createCannonball: boolean = false;
@@ -129,14 +129,14 @@ export class Cannon extends ShapePart {
     c.fireKey = this.fireKey;
     c.strength = this.strength;
     c.triggerList = this.triggerList;
-    this.CopyJaybitFieldsTo(c);
+    this.CopyExtendedFieldsTo(c);
     return c;
   }
 
   /**
    * TRIGGER_DESTROY (add only) marks the cannon destroyed (fires once);
    * TRIGGER_FIRE counts touches then routes through KeyInput via
-   * DetermineTriggered (Jaybit Cannon.as:76-95).
+   * DetermineTriggered.
    */
   public DoTriggerAction(action: number, world: b2World | null = null, isAdd: boolean = true): boolean {
     if (action == TRIGGER_DESTROY && world && isAdd) {
@@ -150,7 +150,7 @@ export class Cannon extends ShapePart {
     return false;
   }
 
-  /** Destroy-once: sets isDestroyed, true only the first time (Cannon.as:97-104). */
+  /** Destroy-once: sets isDestroyed, true only the first time. */
   public DestroyCannon(world: b2World): boolean {
     if (!this.isDestroyed) {
       this.isDestroyed = true;
@@ -160,7 +160,7 @@ export class Cannon extends ShapePart {
   }
 
   /**
-   * Route the trigger state through KeyInput (Jaybit Cannon.as:354-364).
+   * Route the trigger state through KeyInput.
    * Since KeyInput arms createCannonball only on up==true, a triggered cannon
    * FIRES WHEN ITS LAST TOUCHING TRIGGER CONTACT ENDS (touch-and-release) —
    * intended legacy behaviour, not a bug.
@@ -174,15 +174,15 @@ export class Cannon extends ShapePart {
   }
 
   public Init(world: b2World, body: b2Body | null = null): void {
-    // Per-play trigger runtime reset BEFORE the isInitted guard (Jaybit
-    // Cannon.as Init :112-113 resets unconditionally).
+    // Per-play trigger runtime reset BEFORE the isInitted guard
+    // (resets unconditionally).
     this.triggerTouches = 0;
     this.isDestroyed = false;
     if (this.isInitted) return;
     super.Init(world);
 
     var sd:b2PolygonDef = new b2PolygonDef();
-    // Jaybit adjustable material (Cannon.as:137-139): defaults 11/7 convert to
+    // Adjustable material: defaults 11/7 convert to
     // CE's hardcoded 0.4/0.3 exactly.
     sd.friction = Util.ConvertFrictionToBox2D(this.friction);
     sd.restitution = Util.ConvertRestitutionToBox2D(this.restitution);
@@ -217,13 +217,13 @@ export class Cannon extends ShapePart {
       }
       var bd:b2BodyDef = new b2BodyDef();
       bd.position.Set(this.centerX, this.centerY);
-      // IB3 fixedRotation locks body angle (IB3 ShapePart.MakeBody :238).
+      // fixedRotation locks body angle.
       bd.fixedRotation = this.fixedRotation;
       this.m_body = getPhysicsBackend().createBody(world, bd);
     }
     sd.userData = new Object();
     sd.userData.collide = this.collide;
-    // Per-shape water opt-out (IB3 ShapePart.Init fixture userData isBuoyant).
+    // Per-shape water opt-out (ShapePart.Init fixture userData isBuoyant).
     sd.userData.isBuoyant = this.buoyant;
     sd.userData.editable = this.isEditable;
     sd.userData.red = this.red;
@@ -241,7 +241,7 @@ export class Cannon extends ShapePart {
     this.cannonballs.length = 0;
     this.cannonballCounters.length = 0;
 
-    // Weld/lock fixed-joint partners (Jaybit Cannon.as:195 CheckFixedJoints —
+    // Weld/lock fixed-joint partners (CheckFixedJoints —
     // replaces CE's inline merge loop; untriggered joints still body-merge).
     this.CheckFixedJoints(world);
     this.createCannonball = false;
@@ -251,11 +251,10 @@ export class Cannon extends ShapePart {
 }
 
   /**
-   * Jaybit Cannon.as:428-433 (no CE equivalent — this is the "cannonballs
-   * leaking into saves" fix): clear the fired-ball arrays on sim stop so the
+   * Clear the fired-ball arrays on sim stop so the
    * live b2Body references never survive into an AMF export (and are freed).
    * Our writer also excludes `cannonballs` by field name (AMF3.js
-   * RUNTIME_ONLY_KEYS) — belt and braces per the port spec §6.
+   * RUNTIME_ONLY_KEYS) — belt and braces.
    */
   public UnInit(world: b2World): void {
     this.cannonballs.length = 0;
@@ -268,7 +267,7 @@ export class Cannon extends ShapePart {
   }
 
   public Update(world: b2World): void {
-    // A trigger-destroyed cannon no longer fires (Jaybit Cannon.as:332).
+    // A trigger-destroyed cannon no longer fires.
     if (this.isInitted && this.createCannonball && this.cannonballs.length < 50 && !this.isDestroyed) {
       this.CreateCannonball(world);
     }
@@ -283,7 +282,7 @@ export class Cannon extends ShapePart {
   private CreateCannonball(world: b2World): void {
     var circ = new b2CircleDef();
     circ.radius = this.w / 6;
-    // Cannonballs inherit the CANNON's material (Cannon.as:242-244) — CE
+    // Cannonballs inherit the CANNON's material — CE
     // hardcoded 0.4/0.3 here.
     circ.friction = Util.ConvertFrictionToBox2D(this.friction);
     circ.restitution = Util.ConvertRestitutionToBox2D(this.restitution);
@@ -295,7 +294,7 @@ export class Cannon extends ShapePart {
     circ.density = (this.density + 5.0) / 10.0;
 
     // The ball copies the cannon's layer bits, EXCEPT all-four-off makes the
-    // ball collide with every layer (bits = 0xFFFF, Cannon.as:214-243) — a
+    // ball collide with every layer (bits = 0xFFFF) — a
     // no-layer cannon still fires solid balls.
     var bits: number = this.GetCollisionBits();
     if (!this.collA && !this.collB && !this.collC && !this.collD) bits = 65535;

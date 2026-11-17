@@ -1,60 +1,60 @@
-// IB3 (IncrediBots 3) file/code import — node-clean (no pixi; check:core gates).
+// IncrediBots 3 save-code / file import — node-clean (no pixi; check:core gates).
 //
-// Decodes the IncrediBots 3 export format and maps it into this stack's
-// DecodedRobot { parts, settings, camera, meta }. Ground truth is the IB3
-// decompiled ActionScript under ib3-decompiled/scripts:
-//   - General/Database.as  LoadFromByteArray / ImportBot / ExtractPartsFromObject /
-//     ExtractSandboxSettingsFromObject / MapToParts / CompareVersions
-//   - Parts/*.as           part model + field defaults/units
-//   - General/Util.as      unit conversions (DensityToBox2D etc.)
-//   - Control/SandboxSettings.as + Control/Ground.as + Control/Graphics/Sky.as
-//
-// IB3 export stream (Database.SaveIntoByteArray :219-249, zlib-compressed then
-// base64 for codes; files are the raw zlib bytes):
-//   writeUTF(version "0.00.33b")   writeInt(type)   // 0 robot,1 replay,2 challenge
-//   writeObject(Vector.<Part>)     writeObject(sandboxSettings)   // AMF3
-//   writeUTF(creatorName) writeUTF(creatorId) writeUTF(id)
-//   writeUTF(name) writeUTF(description)
-//   writeInt(exposure) writeInt(editable)
-//   [replay: uint replayLength, obj syncPoints/keyPresses/triggerPresses/
-//    cameraMovements[/mouseJointDrags][/double frameRate]]
-//   [writeUTF(editPassword) — EOF-guarded]
-// Robot(0) + challenge(2) import as designs; replay(1) imports the EMBEDDED bot
-// (parts+settings) and DISCARDS the recording (documented deviation).
+// Reads designs saved by IncrediBots 3 and maps them onto this game's parts and
+// sandbox settings (a DecodedRobot), reporting anything that could not be
+// carried over as human-readable warnings.
 //
 // ---------------------------------------------------------------------------
-// UNIT CONVERSION TABLE (IB3 field -> IB2 field -> formula; verified to preserve
-// the resulting Box2D value where possible, else the closest value-preserving
-// clamp with a warning):
+// FORMAT (IncrediBots 3 save stream)
 //
-//   density      -> density        pass-through. Both engines use (d+5)/10;
-//                                   IB2 Init is unclamped so 1..40 preserved.
-//   friction     -> friction       f2 = clamp(1,30, f3 - 5).
-//                                   IB3 box2d f3/40 == IB2 (f2+5)/40 => f2=f3-5.
-//                                   default 16 -> 11 (== IB2 default, box2d 0.4).
-//   restitution  -> restitution    r2 = clamp(1,30, r3*1.25 - 8).
-//                                   IB3 box2d r3/40 == IB2 (r2+8)/50 => r2=r3*1.25-8.
-//                                   default 12 -> 7 (== IB2 default, box2d 0.3).
-//                                   (<=0.00.18a fix-up r3 = stored/54.8*40 first.)
-//   gravityY     -> gravity        g2 = g3 / 1.63098878695 (Util.GravityToBox2D).
-//                                   IB3 gravityY is a 1..40 UI value; IB2 gravity
-//                                   is the raw m/s^2 world value, so we DIVIDE
-//                                   (NOT a pass-through). default 16 -> 9.809.
-//   RJ strength  -> motorStrength   s2 = s3 / 3 (IB3 torque s3*10 == IB2 s2*30).
-//   RJ speed     -> motorSpeed      pass-through (both rad/s).
-//   RJ lower/up  -> motorLower/Up   deg; IB2 lower is signed => motorLower=-lower3.
-//   SJ strength  -> pistonStrength  pass-through (both maxMotorForce = s*30).
-//   SJ speed     -> pistonSpeed     p2 = s3 * 2.5 (IB2 drives speed*0.4).
-//   TH strength  -> strength        s2 = sqrt(max(0,(s3*452/3 - 10)/10)) — IB3
-//                                   force is linear s3*452/3, IB2 is 10+s2^2*10.
-//   TH angle     -> angle           a2 = a3 - PI/2 (IB3 subtracts PI/2 at apply).
-//   bomb strength-> strength        pass-through (both blast force = s*100).
-//   bomb delay   -> delay(ms)       pass-through (<=0.00.10a fix-up frames->ms).
-//   bomb sens.   -> sensitivity     pass-through (<=0.00.22a remap fix-up).
-//   key codes    -> key codes       pass-through (Flash keyCodes == JS keyCodes).
-//   color(uint)  -> red/green/blue  channel split.
+// A save CODE is base64 text of a zlib-compressed stream; a save FILE holds the
+// compressed bytes directly. Inflated, the stream is big-endian, with Flash
+// "UTF" strings (u16 length + UTF-8 bytes) and AMF3 objects:
+//
+//   UTF     version             e.g. "0.00.33b" (major.minor.patch + a|b|r stage)
+//   int32   kind                0 robot, 1 replay, 2 challenge
+//   AMF3    parts               array of part records (see below)
+//   AMF3    settings            sandbox-settings record
+//   UTF     creatorName, creatorId, id, name, description
+//   int32   exposure, editable
+//   -- kind 1 (replay) only:
+//   uint32  frameCount
+//   AMF3    syncPoints          [{ keyFrame, positions[{x,y}], angles[] }]
+//   AMF3    keyPresses          [{ keyFrame, key, up }]
+//   AMF3    triggerPresses      (ignored)
+//   AMF3    cameraMovements     [{ keyFrame, x, y, scale, brokeFocus }]
+//   ...     (optional trailing fields; ignored)
+//
+// Part records are plain objects whose `name` selects the type: "Circle",
+// "Bomb", "Rectangle", "Triangle", "Polygon", "TextPart", "Fixed joint",
+// "Rotating joint", "Sliding joint", "Thrusters". Shapes carry world-space
+// `vertices` (rectangles/triangles/polygons) or x/y/radius (circles/bombs);
+// joints reference shapes by `part1Index`/`part2Index`, thrusters by
+// `partIndex` (indices into the parts array). Robots and challenges import as
+// designs; a replay imports its embedded design plus the recorded trajectories.
+//
+// Older saves need value fix-ups, gated on the saved version (inclusive):
+//   <= 0.00.10a  bomb delay is in 30 fps frames (convert to ms); missing
+//                waterHeightOscSpeed means 4000
+//   <= 0.00.18a  restitution is on a 0..54.8 scale (rescale to 0..40)
+//   <= 0.00.22a  bomb sensitivity used an older curve (remapped)
+//
+// UNIT MAPPING (IncrediBots 3 field -> our field)
+//   density            unchanged (both use (d + 5) / 10)
+//   friction  f        f - 5          (theirs f/40, ours (f+5)/40)
+//   restitution r      r * 1.25 - 8   (theirs r/40, ours (r+8)/50)
+//   gravityY / gravityX  g / 1.63098878695 (UI value -> m/s²)
+//   rotating joint strength s   s / 3 (theirs drive torque s*10, ours s*30)
+//   rotating joint limits       positive degrees; our lower limit is signed
+//   sliding joint speed s       s * 2.5 (we drive pistons at speed * 0.4)
+//   thruster strength s         sqrt(max(0, (s*452/3 - 10) / 10)) (their force
+//                               is linear s*452/3, ours 10 + s²*10)
+//   thruster angle a            a - PI/2
+//   colours (uint)              split into red/green/blue
+//   key codes                   unchanged
 // ---------------------------------------------------------------------------
 
+import { loadedPartCosmetics } from "./partCosmetics";
 import { b2Vec2 } from "../Box2D";
 import { ByteArray } from "../General/ByteArray";
 import { SandboxSettings } from "../Game/SandboxSettings";
@@ -82,27 +82,20 @@ import {
 } from "../Parts/partDefaults";
 import { EXPO_PUBLIC_EDITABLE, EXPO_PUBLIC_UNEDITABLE, type ExposureFlags } from "./exposure";
 import type { DecodedRobot } from "./robotSerialization";
-import { sniffFileBytes } from "./serializationVersion";
-import { VERSION_PREFIX } from "./serializationVersion";
+import { sniffFileBytes, VERSION_PREFIX } from "./serializationVersion";
 
-/** Database.IB_ERRORS (Database.as:48). */
-export const IB_ERRORS = [
-	"Could not read IB3 save data. Data may be incomplete, corrupted, or non-IB3 data.",
-	"Alpha key needed.",
-	"Invalid alpha key.",
-	"New wrapper version required.",
-	"Non-serialized code (non-IB3 data).",
-];
+/** Thrown for unreadable input. */
+export const IB3_READ_ERROR = "This IncrediBots 3 code could not be read: it is incomplete, corrupted, or not an IncrediBots 3 save.";
 
-/** Util.GravityToBox2D divisor (Util.as:307-310). */
+/** UI gravity -> m/s². */
 const GRAVITY_DIVISOR = 1.63098878695;
 
-/** IB3 BotInfo.type (BotInfo.as). */
+/** Save kinds. */
 export const IB3_TYPE_ROBOT = 0;
 export const IB3_TYPE_REPLAY = 1;
 export const IB3_TYPE_CHALLENGE = 2;
 
-/** IB3 provenance carried alongside the decoded design. */
+/** Header fields of an IncrediBots 3 save. */
 export interface IB3Meta {
 	version: string;
 	type: number;
@@ -116,27 +109,22 @@ export interface IB3Meta {
 }
 
 /**
- * A decoded IB3 recorded run (present only for type=REPLAY files whose replay
- * stream read successfully). IB3 records one body pose per saved-parts-array
- * index each sync frame (GameControl.AddSyncPoint), so index i's pose belongs to
- * the shape at saved-parts index i. We attach index i's trajectory to that
- * shape OBJECT (shapeByIndex[i]) — the same instances that end up in
- * robot.parts — so playback can resolve poses by the live body's representative
- * shape without depending on part reordering. Welded-duplicate / static shapes
- * carry placeholder / static tracks that playback never reads (it only reads the
- * live body representatives). Terrain bodies IB3 appends after the saved parts
- * are simply absent here (their indices exceed shapeByIndex).
+ * The recorded run of a replay save. Each sync point stores one pose per index
+ * of the saved parts array, so pose i belongs to the shape built from part
+ * record i; trajectories are keyed by that ShapePart OBJECT (the same instance
+ * that ends up in robot.parts), so playback never depends on part ordering.
+ * Poses for indices past the saved parts (terrain) are ignored.
  */
 export interface IB3ReplayData {
-	/** keyFrame of each captured sync point (playback frame timeline). */
+	/** keyFrame of each sync point (playback frame timeline). */
 	syncFrames: number[];
-	/** Per-shape recorded trajectory across the sync frames, keyed by ShapePart. */
+	/** Per-shape trajectory across the sync frames. */
 	trajectories: Map<ShapePart, { positions: { x: number; y: number }[]; angles: number[] }>;
-	/** Recorded camera pans/zooms + focus-break markers (this app's CameraMovement shape). */
+	/** Recorded camera pans/zooms + focus-break markers. */
 	cameraMovements: { frame: number; x: number; y: number; scale: number; brokeFocus: boolean }[];
-	/** Recorded key-DOWN presses (text-display / cannon-fire react in sim-free playback). */
+	/** Recorded key-DOWN presses (text display / cannon fire react in playback). */
 	keyPresses: { frame: number; key: number }[];
-	/** Total recorded frame count (IB3 replayLength). */
+	/** Total recorded frame count. */
 	numFrames: number;
 }
 
@@ -144,136 +132,82 @@ export interface IB3ImportResult {
 	robot: DecodedRobot;
 	ib3: IB3Meta;
 	warnings: string[];
-	/** The recorded run, for type=REPLAY files whose replay stream decoded. */
+	/** The recorded run, for replay saves whose recording decoded. */
 	replay?: IB3ReplayData;
 }
 
-// --- small helpers ---------------------------------------------------------
+type Rec = Record<string, unknown>;
+type Vec = { x: number; y: number };
 
-function has(o: unknown, k: string): boolean {
-	return o != null && Object.prototype.hasOwnProperty.call(o, k);
+// --- value helpers ---------------------------------------------------------
+
+const has = (o: unknown, k: string): boolean => o != null && Object.prototype.hasOwnProperty.call(o, k);
+const num = (v: unknown, d = 0): number => (typeof v === "number" && isFinite(v) ? v : d);
+const int = (v: unknown, d = 0): number => Math.trunc(num(v, d));
+const clamp = (lo: number, hi: number, v: number): number => Math.min(hi, Math.max(lo, v));
+const rgb = (c: number): [number, number, number] => [(c >>> 16) & 0xff, (c >>> 8) & 0xff, c & 0xff];
+
+/** Set `target[key]` from `rec[field]` when present, via `read`. */
+function copyIf<T>(rec: Rec, field: string, read: (v: unknown) => T, apply: (v: T) => void): void {
+	if (has(rec, field)) apply(read(rec[field]));
 }
-function num(v: unknown, d = 0): number {
-	return typeof v === "number" && isFinite(v) ? v : d;
-}
-function trunc(v: unknown, d = 0): number {
-	return Math.trunc(num(v, d));
-}
-function clamp(lo: number, hi: number, v: number): number {
-	return v < lo ? lo : v > hi ? hi : v;
-}
-function red(c: number): number {
-	return (c >>> 16) & 0xff;
-}
-function green(c: number): number {
-	return (c >>> 8) & 0xff;
-}
-function blue(c: number): number {
-	return c & 0xff;
-}
-function dist(a: { x: number; y: number }, b: { x: number; y: number }): number {
-	return Math.hypot(a.x - b.x, a.y - b.y);
+const asBool = (v: unknown): boolean => Boolean(v);
+
+// --- versions --------------------------------------------------------------
+
+/** Release stage order: alpha < beta < release. */
+const STAGE_RANK: Record<string, number> = { a: 0, b: 1, r: 2, "": 2 };
+
+/** Parse "M.m.p[stage]" into a sortable tuple [M, m, p, stageRank]. */
+function versionKey(v: string): [number, number, number, number] {
+	const lower = v.toLowerCase();
+	const stageAt = lower.search(/[abr]/);
+	const stage = stageAt < 0 ? "" : lower[stageAt];
+	const nums = (stageAt < 0 ? lower : lower.slice(0, stageAt)).split(".").map((s) => parseInt(s, 10) || 0);
+	return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0, STAGE_RANK[stage]];
 }
 
-const SAMEVERSION = 0;
-const OLDVERSION = -1;
-const NEWVERSION = 1;
-
-/**
- * Database.CompareVersions (Database.as:1099-1187): returns NEWVERSION(1) if
- * `b` is newer than `a`, OLDVERSION(-1) if older, SAMEVERSION(0) if equal.
- * Alpha/beta/release suffixes (a/b/r) are stripped and ordered so that
- * `2.0a < 2.0b < 2.0`. Used for the version-gated load fix-ups.
- */
+/** 1 if `b` is newer than `a`, -1 if older, 0 if the same version. */
 export function compareVersions(a: string, b: string): number {
-	let bHasA = false;
-	let bHasB = false;
-	let aHasA = false;
-	let aHasB = false;
-	let lb = b.toLowerCase();
-	if (lb.indexOf("a") > -1) {
-		bHasA = true;
-		b = b.substring(0, lb.indexOf("a"));
+	const ka = versionKey(a);
+	const kb = versionKey(b);
+	for (let i = 0; i < ka.length; i++) {
+		if (kb[i] !== ka[i]) return kb[i] > ka[i] ? 1 : -1;
 	}
-	lb = b.toLowerCase();
-	if (lb.indexOf("b") > -1) {
-		bHasB = true;
-		b = b.substring(0, lb.indexOf("b"));
-	}
-	lb = b.toLowerCase();
-	if (lb.indexOf("r") > -1) {
-		b = b.substring(0, lb.indexOf("r"));
-	}
-	let la = a.toLowerCase();
-	if (la.indexOf("a") > -1) {
-		aHasA = true;
-		a = a.substring(0, la.indexOf("a"));
-	}
-	la = a.toLowerCase();
-	if (la.indexOf("b") > -1) {
-		aHasB = true;
-		a = a.substring(0, la.indexOf("b"));
-	}
-	la = a.toLowerCase();
-	if (la.indexOf("r") > -1) {
-		a = a.substring(0, la.indexOf("r"));
-	}
-	const aParts = a.split(".", 3);
-	const bParts = b.split(".", 3);
-	const aNums: number[] = [];
-	const bNums: number[] = [];
-	for (let i = 0; i < 3; i++) {
-		aNums.push(i < aParts.length ? parseInt(aParts[i]) || 0 : 0);
-		bNums.push(i < bParts.length ? parseInt(bParts[i]) || 0 : 0);
-	}
-	for (let i = 0; i < aNums.length; i++) {
-		if (bNums[i] > aNums[i]) return NEWVERSION;
-		if (bNums[i] < aNums[i]) return OLDVERSION;
-	}
-	if (aHasA && (bHasB || (!bHasB && !bHasA))) return NEWVERSION;
-	if (aHasB && !bHasB && !bHasA) return NEWVERSION;
-	return SAMEVERSION;
+	return 0;
 }
 
-/** True when `version` is at or before `ref` (used for the load fix-ups). */
-function atOrBefore(ref: string, version: string): boolean {
-	return compareVersions(ref, version) <= SAMEVERSION;
-}
+/** True when `version` is `ref` or older (the fix-up gates). */
+const savedAtOrBefore = (ref: string, version: string): boolean => compareVersions(ref, version) <= 0;
 
 // --- detection -------------------------------------------------------------
 
-/** IB3 codes start with a version string like "0.00.33b". */
-const IB3_VERSION_RE = /^\d+\.\d+\.\d+[abr]?/;
+const VERSION_RE = /^\d+\.\d+\.\d+[abr]?/;
 
 /**
- * Detect an IB3 stream (PLAN.md detection): a native/Jaybit code starts with
- * the UTF sentinel "kezcuvwistoup" or a user-typed name; an IB3 code starts
- * with a version-string UTF followed by an int type in 0..2. `b` must be the
- * INFLATED ByteArray; position is saved and restored.
+ * Heuristic: does this INFLATED stream look like an IncrediBots 3 save? Our own
+ * codes start with VERSION_PREFIX (or, for older codes, a design name); an
+ * IncrediBots 3 save starts with a version string followed by a kind in 0..2.
+ * The read position is restored.
  */
 export function looksLikeIB3(b: ByteArray): boolean {
-	const savedPos = b.position;
+	const saved = b.position;
 	try {
 		b.position = 0;
 		const first = b.readUTF();
-		if (first === VERSION_PREFIX) return false; // native Jaybit
-		if (!IB3_VERSION_RE.test(first)) return false; // native CE (name-first)
-		const type = b.readInt();
-		return type >= 0 && type <= 2;
+		if (first === VERSION_PREFIX || !VERSION_RE.test(first)) return false;
+		const kind = b.readInt();
+		return kind >= 0 && kind <= 2;
 	} catch {
 		return false;
 	} finally {
-		b.position = savedPos;
+		b.position = saved;
 	}
 }
 
 // --- public decode ---------------------------------------------------------
 
-/**
- * Decode an IB3 export CODE (base64 string) or FILE bytes (raw zlib) into a
- * DecodedRobot plus IB3 provenance and lossy-conversion warnings. Throws
- * IB_ERRORS[0] on corrupt/truncated data.
- */
+/** Decode a save CODE (base64) or FILE bytes (compressed). Throws IB3_READ_ERROR on bad input. */
 export async function decodeIB3(input: string | ArrayBuffer | Uint8Array): Promise<IB3ImportResult> {
 	let b: ByteArray;
 	if (typeof input === "string") {
@@ -288,746 +222,527 @@ export async function decodeIB3(input: string | ArrayBuffer | Uint8Array): Promi
 	return decodeIB3FromByteArray(b);
 }
 
-/**
- * Decode an IB3 FILE (raw compressed .ibXX bytes, or a base64 text code pasted
- * into a file). Mirrors decodeRobotFile's "eN" sniff: a code routes through the
- * base64 path, raw bytes are treated as the compressed blob.
- */
+/** Decode a FILE that may contain either compressed bytes or a pasted base64 code. */
 export async function decodeIB3File(bytes: ArrayBuffer | Uint8Array): Promise<IB3ImportResult> {
 	const sniffed = sniffFileBytes(bytes);
-	if (sniffed.kind === "code") return decodeIB3(sniffed.code);
-	return decodeIB3(bytes);
+	return decodeIB3(sniffed.kind === "code" ? sniffed.code : bytes);
 }
 
-/**
- * Decode from an already-inflated ByteArray positioned anywhere (reset to 0).
- * The robot-import wiring calls this directly after its own uncompress + sniff.
- */
+/** Decode an already-inflated stream (read from position 0). */
 export function decodeIB3FromByteArray(b: ByteArray): IB3ImportResult {
 	const warnings = new Set<string>();
 	let meta: IB3Meta;
-	let partsObj: unknown;
-	let settingsObj: unknown;
+	let partRecords: unknown;
+	let settingsRec: Rec | null;
 	try {
 		b.position = 0;
 		const version = b.readUTF();
 		const type = b.readInt();
-		partsObj = b.readObject();
-		settingsObj = b.readObject();
-		const creatorName = b.readUTF();
-		const creatorId = b.readUTF();
-		const id = b.readUTF();
-		const name = b.readUTF();
-		const description = b.readUTF();
-		const exposure = b.readInt();
-		const editable = b.readInt();
-		meta = { version, type, creatorName, creatorId, id, name, description, exposure, editable };
+		partRecords = b.readObject();
+		settingsRec = b.readObject() as Rec | null;
+		meta = {
+			version,
+			type,
+			creatorName: b.readUTF(),
+			creatorId: b.readUTF(),
+			id: b.readUTF(),
+			name: b.readUTF(),
+			description: b.readUTF(),
+			exposure: b.readInt(),
+			editable: b.readInt(),
+		};
 	} catch {
-		throw new Error(IB_ERRORS[0]);
+		throw new Error(IB3_READ_ERROR);
 	}
-	const arr = partsObj as { length?: number } | null;
-	if (!arr || typeof arr.length !== "number") throw new Error(IB_ERRORS[0]);
-	const settings = settingsObj as Record<string, unknown> | null;
+	const list = partRecords as { length?: number } | null;
+	if (!list || typeof list.length !== "number") throw new Error(IB3_READ_ERROR);
+	const settings = settingsRec ?? {};
 
-	const { parts, shapeByIndex } = mapParts(arr as unknown[], meta.version, warnings);
-	const sandbox = mapSettings(settings ?? {}, meta.version, warnings);
+	const { parts, shapeAt } = mapParts(list as unknown[], meta.version, warnings);
+	const sandbox = mapSettings(settings, meta.version, warnings);
 
-	// For a REPLAY, the recorded run follows the metadata (Database.as:291-317):
-	//   replayLength:uint, syncPoints, keyPresses, triggerPresses, cameraMovements,
-	//   [mouseJointDrags], [frameRate]. Read it into per-shape trajectories so the
-	//   run can be PLAYED (sim-free) rather than discarded. A malformed/absent
-	//   stream degrades to a design-only import (the run is dropped, with a note).
 	let replay: IB3ReplayData | undefined;
 	if (meta.type === IB3_TYPE_REPLAY) {
 		try {
-			const numFrames = b.readUnsignedInt();
-			const syncPointsObj = b.readObject() as Array<{
-				keyFrame: number;
-				positions: Array<{ x: number; y: number }>;
-				angles: number[];
-			}>;
-			const keyPressesObj = b.readObject() as Array<{ keyFrame: number; key: number; up: boolean }>;
-			b.readObject(); // triggerPresses — not replayed (sim-free playback spawns no cannonballs)
-			const cameraObj = b.readObject() as Array<{
-				keyFrame: number;
-				x: number;
-				y: number;
-				scale: number;
-				brokeFocus: boolean;
-			}>;
-			// (optional mouseJointDrags / frameRate follow; not needed for playback)
-			const syncFrames = syncPointsObj.map((s) => s.keyFrame);
-			// IB3 sync index i ↔ saved-parts index i (verified: bot bodies align 1:1,
-			// terrain bodies are appended beyond shapeByIndex.length and ignored).
-			const trajectories = new Map<ShapePart, { positions: { x: number; y: number }[]; angles: number[] }>();
-			for (let i = 0; i < shapeByIndex.length; i++) {
-				const sp = shapeByIndex[i];
-				if (!sp) continue;
-				const positions: { x: number; y: number }[] = [];
-				const angles: number[] = [];
-				for (const s of syncPointsObj) {
-					const pos = s.positions[i];
-					positions.push(pos ? { x: pos.x, y: pos.y } : { x: 0, y: 0 });
-					const a = s.angles[i];
-					angles.push(typeof a === "number" ? a : 0);
-				}
-				trajectories.set(sp, { positions, angles });
-			}
-			const cameraMovements = cameraObj.map((c) => ({
-				frame: c.keyFrame,
-				x: c.x,
-				y: c.y,
-				scale: c.scale,
-				brokeFocus: Boolean(c.brokeFocus),
-			}));
-			// Keep key-DOWN presses only; in sim-free playback these fire text-display /
-			// cannon-fire reactions (motor keys are no-ops — bodies follow sync points).
-			const keyPresses = keyPressesObj.filter((k) => !k.up).map((k) => ({ frame: k.keyFrame, key: k.key }));
-			replay = { syncFrames, trajectories, cameraMovements, keyPresses, numFrames };
+			replay = readRecording(b, shapeAt);
 		} catch {
 			warnings.add("IB3 replay: the recorded run could not be read; imported as a design.");
 		}
 	}
 
-	const cameraX = settings && has(settings, "cameraX") ? num(settings.cameraX, 0) : 0;
-	const cameraY = settings && has(settings, "cameraY") ? num(settings.cameraY, 0) : 0;
-	const zoomLevel = settings && has(settings, "cameraZoom") ? num(settings.cameraZoom, 30) : 30;
-
 	const robot: DecodedRobot = {
 		parts,
 		settings: sandbox,
-		cameraX,
-		cameraY,
-		zoomLevel,
+		cameraX: has(settings, "cameraX") ? num(settings.cameraX) : 0,
+		cameraY: has(settings, "cameraY") ? num(settings.cameraY) : 0,
+		zoomLevel: has(settings, "cameraZoom") ? num(settings.cameraZoom, 30) : 30,
 		name: meta.name,
 		desc: meta.description,
 		version: meta.version,
-		exposure: mapExposure(meta),
+		exposure: exposureOf(meta),
 	};
 	return { robot, ib3: meta, warnings: [...warnings], replay };
 }
 
-/**
- * IB3's own exposure enum is not 1:1 with IB2's SaveWindow enum; only the
- * `editable` flag (which gates the editor / challenge editor) is honored.
- */
-function mapExposure(meta: IB3Meta): ExposureFlags {
+/** Only the `editable` flag has a counterpart in our exposure model. */
+function exposureOf(meta: IB3Meta): ExposureFlags {
 	const isEditable = meta.editable !== 0;
 	return { expo: isEditable ? EXPO_PUBLIC_EDITABLE : EXPO_PUBLIC_UNEDITABLE, isPublic: true, isEditable };
 }
 
+/** Read the replay section that follows the header (see FORMAT). */
+function readRecording(b: ByteArray, shapeAt: (ShapePart | null)[]): IB3ReplayData {
+	const numFrames = b.readUnsignedInt();
+	const syncPoints = b.readObject() as { keyFrame: number; positions: (Vec | undefined)[]; angles: unknown[] }[];
+	const keyPresses = b.readObject() as { keyFrame: number; key: number; up: boolean }[];
+	b.readObject(); // trigger presses: playback is sim-free, nothing to fire
+	const camera = b.readObject() as { keyFrame: number; x: number; y: number; scale: number; brokeFocus: boolean }[];
+
+	const trajectories: IB3ReplayData["trajectories"] = new Map();
+	shapeAt.forEach((shape, i) => {
+		if (!shape) return;
+		trajectories.set(shape, {
+			positions: syncPoints.map((s) => {
+				const p = s.positions[i];
+				return p ? { x: p.x, y: p.y } : { x: 0, y: 0 };
+			}),
+			angles: syncPoints.map((s) => (typeof s.angles[i] === "number" ? (s.angles[i] as number) : 0)),
+		});
+	});
+	return {
+		numFrames,
+		syncFrames: syncPoints.map((s) => s.keyFrame),
+		trajectories,
+		cameraMovements: camera.map((c) => ({ frame: c.keyFrame, x: c.x, y: c.y, scale: c.scale, brokeFocus: Boolean(c.brokeFocus) })),
+		// Key-up events don't matter for sim-free playback.
+		keyPresses: keyPresses.filter((k) => !k.up).map((k) => ({ frame: k.keyFrame, key: k.key })),
+	};
+}
+
 // --- parts -----------------------------------------------------------------
 
+const SHAPE_NAMES = new Set(["Rectangle", "Triangle", "Polygon", "Circle", "Bomb"]);
+const JOINT_NAMES = new Set(["Fixed joint", "Rotating joint", "Sliding joint"]);
+
+/** A shape record may expand into several parts (fallback triangulation). */
 interface BuiltShape {
 	primary: ShapePart;
 	extra: Part[];
 }
 
-function mapParts(
-	arr: unknown[],
-	version: string,
-	warnings: Set<string>,
-): { parts: Part[]; shapeByIndex: (ShapePart | null)[] } {
+/**
+ * Build parts in three passes — shapes/text first (so references resolve),
+ * then joints, then thrusters — and finally infer trigger actions.
+ * `shapeAt[i]` is the shape built from record i (null for non-shapes).
+ */
+function mapParts(records: unknown[], version: string, warnings: Set<string>): { parts: Part[]; shapeAt: (ShapePart | null)[] } {
 	const parts: Part[] = [];
-	// IB3 index -> the primary IB2 ShapePart the joints/thrusters resolve against
-	// (null for joints/thrusters/text/unmapped). Joints hold direct references
-	// (not indices), so a polygon's fan-triangulation shifting the array is fine.
-	const shapeByIndex: (ShapePart | null)[] = new Array(arr.length).fill(null);
-	const jointDefs: { od: Record<string, unknown>; index: number }[] = [];
-	const thrusterDefs: { od: Record<string, unknown>; index: number }[] = [];
+	const shapeAt: (ShapePart | null)[] = new Array(records.length).fill(null);
+	const joints: Rec[] = [];
+	const thrusters: Rec[] = [];
+	const shapeRef = (index: unknown): ShapePart | null => {
+		const i = int(index, -1);
+		return i >= 0 && i < shapeAt.length ? shapeAt[i] : null;
+	};
 
-	// Pass 1: shapes + text (create the primary parts joints will reference).
-	for (let i = 0; i < arr.length; i++) {
-		const od = arr[i] as Record<string, unknown> | null;
-		if (!od) continue;
-		const nm = od.name;
-		if (nm === "Rectangle" || nm === "Triangle" || nm === "Polygon" || nm === "Circle" || nm === "Bomb") {
-			const built = buildShape(nm as string, od, version, warnings);
-			if (!built) continue;
-			for (const sp of [built.primary, ...built.extra]) {
-				if (sp instanceof ShapePart) applyCommonShapeFields(sp, od, version, warnings);
-				applyCommonPartFields(sp, od, warnings);
+	records.forEach((raw, i) => {
+		const rec = raw as Rec | null;
+		if (!rec) return;
+		const kind = String(rec.name);
+		if (SHAPE_NAMES.has(kind)) {
+			const built = buildShape(kind, rec, version, warnings);
+			if (!built) return;
+			for (const p of [built.primary, ...built.extra]) {
+				if (p instanceof ShapePart) applyShapeFields(p, rec, version, warnings);
+				applyAppearance(p, rec, warnings);
 			}
-			shapeByIndex[i] = built.primary;
+			shapeAt[i] = built.primary;
 			parts.push(built.primary, ...built.extra);
-		} else if (nm === "TextPart") {
-			const t = buildText(od, warnings);
-			applyCommonPartFields(t, od, warnings);
+		} else if (kind === "TextPart") {
+			const t = buildText(rec);
+			applyAppearance(t, rec, warnings);
 			parts.push(t);
-		} else if (nm === "Fixed joint" || nm === "Rotating joint" || nm === "Sliding joint") {
-			jointDefs.push({ od, index: i });
-		} else if (nm === "Thrusters") {
-			thrusterDefs.push({ od, index: i });
+		} else if (JOINT_NAMES.has(kind)) {
+			joints.push(rec);
+		} else if (kind === "Thrusters") {
+			thrusters.push(rec);
 		} else {
-			warnings.add(`An unknown IB3 part type ("${String(nm)}") was skipped.`);
+			warnings.add(`An unknown IB3 part type ("${kind}") was skipped.`);
 		}
-	}
+	});
 
-	// Pass 2: joints (Database.MapToParts :1068-1097 — attach only when both
-	// referenced parts resolved to shapes).
-	for (const { od } of jointDefs) {
-		const joint = buildJoint(od, shapeByIndex, warnings);
+	for (const rec of joints) {
+		const a = shapeRef(rec.part1Index);
+		const b = shapeRef(rec.part2Index);
+		if (!a || !b) {
+			warnings.add("A joint referenced a missing/unmapped part and was skipped.");
+			continue;
+		}
+		const joint = buildJoint(String(rec.name), rec, a, b);
 		if (joint) parts.push(joint);
 	}
 
-	// Pass 3: thrusters.
-	for (const { od } of thrusterDefs) {
-		const idx = trunc(od.partIndex, -1);
-		const shp = idx >= 0 && idx < shapeByIndex.length ? shapeByIndex[idx] : null;
-		if (!shp) {
+	for (const rec of thrusters) {
+		const target = shapeRef(rec.partIndex);
+		if (!target) {
 			warnings.add("A thruster referenced a missing/unmapped part and was skipped.");
 			continue;
 		}
-		const t = new Thrusters(shp, num(od.x), num(od.y));
-		// IB3 applies thrust at (angle + bodyAngle - PI/2); IB2 at (angle + bodyAngle).
-		if (has(od, "angle")) t.angle = num(od.angle) - Math.PI / 2;
-		if (has(od, "strength")) {
-			// IB3 force = clamp(0,40)*452/3 (linear); IB2 force = 10 + s^2*10.
-			const force = clamp(0, 40, num(od.strength)) * (452 / 3);
-			t.strength = Math.sqrt(Math.max(0, (force - 10) / 10));
-		}
-		if (has(od, "thrustKey")) t.thrustKey = trunc(od.thrustKey);
-		if (has(od, "autoOn")) t.autoOn = Boolean(od.autoOn);
-		// IB3 Thrusters.enableKey maps directly (IB3 Thrusters.as:24).
-		if (has(od, "enableKey")) t.enableKey = Boolean(od.enableKey);
-		// A thruster is a trigger TARGET (triggerList == source names it listens
-		// to); its action is unambiguous (thrust) — copy verbatim (mapIB3Triggers).
-		if (has(od, "triggerList")) t.triggerList = String(od.triggerList);
-		applyCommonPartFields(t, od, warnings);
+		const t = buildThruster(rec, target);
+		applyAppearance(t, rec, warnings);
 		parts.push(t);
 	}
 
-	// Trigger wiring: resolve synthesized source actions from listening targets.
-	resolveIB3TriggerActions(parts, warnings);
-
-	return { parts, shapeByIndex };
+	inferTriggerActions(parts, warnings);
+	// Loaded parts show only their author's looks (none, for IB3): see partCosmetics.ts.
+	for (const p of parts) p.cosmetics = loadedPartCosmetics("");
+	return { parts, shapeAt };
 }
 
-// --- trigger wiring --------------------------------------------------------
-//
-// IB3 -> IB2 TRIGGER MAPPING ANALYSIS
-// ===================================
-// The two engines' trigger MODELS differ, so this maps only what genuinely
-// corresponds and warns (narrowly) for what IB3's format cannot express.
-//
-// IB2 / Jaybit model (src/core/triggers.ts, the RICH superset):
-//   * A trigger SOURCE is an ordinary shape carrying TWO named slots on its
-//     ShapePart: triggerName / triggerName_2 (its identifying names), a
-//     triggerAction / triggerAction_2 (TRIGGER_ROTATECW/CCW/EXPAND/CONTRACT/
-//     FIRE/DESTROY), and onGroundHit / onSameName contact qualifiers.
-//   * A trigger TARGET (joint / thruster / cannon / text / bomb) carries a
-//     comma-separated `triggerList` naming the SOURCES it listens to.
-//   * At a Box2D contact begin/end, each source with a matching target fires
-//     that source's action on the target (wireTriggers + processTriggers).
-//
-// IB3 model (ib3-decompiled, v0.00.33b — the SIMPLE, DATA-DEGRADED subset):
-//   * The ONLY persisted trigger field is `triggerList:String` (CSV), on
-//     ShapePart, JointPart, Thrusters and Bomb (Database.as:670/784/942/985;
-//     ShapePart.as:39, JointPart.as:18, Thrusters.as:28, Bomb.as:96). IB3 has
-//     NO triggerName / triggerAction / onGroundHit / onSameName field at all
-//     (grep: 0 hits) — the source-side identity, ACTION, and qualifiers that
-//     IB2 stores were dropped.
-//   * IB3's trigger RUNTIME is unimplemented in this build: ShapePart.AddTrigger
-//     is an empty no-op with no callers, `triggerList` is never parsed/split,
-//     and the trigger-touch counters (m_triggerDetonateTouches, JointPart /
-//     Thrusters triggerTouches) are declared and reset to 0 but NEVER
-//     incremented. There is also no editor UI that edits triggerList (0 hits in
-//     Gui/). Collision handling (SandboxControl.as:391/407 -> TriggerSystem.
-//     ProcessDependents) only sets a bomb's `impacted` flag; ProcessTrigger is
-//     driven ONLY by recorded replay TriggerPresses (Replay.as:117-119). So at
-//     runtime IB3 performs NO named-trigger action.
-//
-// CORRESPONDENCE (token by token):
-//   * IB3 TARGET `triggerList` (joints, thrusters, bomb) == IB2 TARGET
-//     `triggerList`: identical field name, identical CSV-of-source-names format,
-//     shared lineage. Mapped DIRECTLY, verbatim (buildJoint / thruster block /
-//     Bomb branch above).
-//   * IB3 SHAPE `triggerList` (non-Bomb) is the source's broadcast NAME. IB2's
-//     equivalent source-identity field is `triggerName`, so it is copied there,
-//     with onGroundHit/onSameName defaulted false ("fire on any non-terrain
-//     contact", IB2's neutral default). This reconstructs the source<->target
-//     name linkage IB2's wireTriggers needs.
-//   * ACTION: IB2 stores the action on the SOURCE; IB3 stores NO action anywhere.
-//     We recover it from the UNAMBIGUOUS intent of each LISTENING target type:
-//     a bomb only detonates, a thruster only thrusts, a fixed joint only breaks.
-//     So a synthesized source is given TRIGGER_FIRE when it drives bombs/
-//     thrusters (detonate / thrust) and TRIGGER_DESTROY when it drives ONLY
-//     fixed joints (break). Neither is a guess — it is the sole action each of
-//     those target types accepts (Bomb/Thrusters/FixedJoint.DoTriggerAction).
-//
-// GENUINELY INEXPRESSIBLE (kept as a narrow, accurate warning):
-//   * ROTATING / SLIDING joints need a DIRECTION (CW vs CCW, expand vs contract)
-//     that IB3's format never stored. We wire the joint to its source (the CSV
-//     linkage survives) but cannot pick a direction without fabricating a 50/50
-//     guess, so the joint stays inert until the user sets the direction in the
-//     editor. Warned per-occurrence.
-//   * A single source name driving BOTH a break target (fixed joint) and an
-//     activate target (bomb/thruster) cannot get both actions from IB2's one
-//     action-per-slot: we pick activate (FIRE) so the fixed joint won't break.
-//     Warned. (Vanishingly rare given IB3's dead trigger feature.)
+function readVertices(rec: Rec): Vec[] {
+	const raw = rec.vertices as ArrayLike<{ x: unknown; y: unknown }> | undefined;
+	if (!raw || typeof raw.length !== "number") return [];
+	return Array.from(raw, (v) => ({ x: num(v.x), y: num(v.y) }));
+}
 
-/**
- * Resolve the ACTION of every synthesized IB2 trigger source (see the mapping
- * analysis above). IB3 does not persist a trigger action, so we recover it from
- * the target types that listen to each source: FIRE for bomb/thruster
- * (detonate/thrust), DESTROY for a source driving only fixed joints (break).
- * Rotating/sliding joints need a direction IB3 never stored and stay inert with
- * a narrowed warning.
- */
-function resolveIB3TriggerActions(parts: Part[], warnings: Set<string>): void {
-	const tokensOf = (s: string): string[] => s.replace(/ /g, "").split(",").filter((t) => t !== "");
-
-	// Aggregate, per trigger token, what its listening targets need.
-	const fireTokens = new Set<string>();
-	const destroyTokens = new Set<string>();
-	for (const p of parts) {
-		if (p instanceof Bomb) {
-			for (const t of tokensOf(p.triggerList)) fireTokens.add(t); // any non-NONE detonates
-		} else if (p instanceof Thrusters) {
-			for (const t of tokensOf(p.triggerList)) fireTokens.add(t); // FIRE == thrust
-		} else if (p instanceof FixedJoint) {
-			for (const t of tokensOf(p.triggerList)) destroyTokens.add(t); // only DESTROY (break)
-		} else if (p instanceof RevoluteJoint || p instanceof PrismaticJoint) {
-			if (tokensOf(p.triggerList).length > 0) {
-				warnings.add(
-					"An IB3 rotating/sliding joint's trigger direction is not stored in the IB3 format; " +
-						"the joint was wired to its trigger source but its rotate/expand direction defaults to " +
-						"inactive and must be set in the editor.",
-				);
+function buildShape(kind: string, rec: Rec, version: string, warnings: Set<string>): BuiltShape | null {
+	const x = num(rec.x);
+	const y = num(rec.y);
+	switch (kind) {
+		case "Circle": {
+			const c = new Circle(x, y, num(rec.radius, 0.5), true);
+			c.angle = num(rec.angle);
+			return { primary: c, extra: [] };
+		}
+		case "Bomb":
+			return { primary: buildBomb(rec, version), extra: [] };
+		case "Triangle": {
+			const v = readVertices(rec);
+			if (v.length < 3) {
+				warnings.add("An IB3 triangle with fewer than 3 vertices was skipped.");
+				return null;
 			}
+			// World-space vertices (rotation baked in), so the angle stays 0.
+			return { primary: new Triangle(v[0].x, v[0].y, v[1].x, v[1].y, v[2].x, v[2].y), extra: [] };
 		}
-	}
-
-	// Assign each source shape's action from the tokens it broadcasts.
-	for (const p of parts) {
-		if (!(p instanceof ShapePart) || p instanceof Bomb) continue;
-		const tokens = tokensOf(p.triggerName);
-		if (tokens.length === 0) continue;
-		let drivesFire = false;
-		let drivesDestroy = false;
-		for (const t of tokens) {
-			if (fireTokens.has(t)) drivesFire = true;
-			if (destroyTokens.has(t)) drivesDestroy = true;
-		}
-		if (drivesDestroy && !drivesFire) {
-			p.triggerAction = TRIGGER_DESTROY;
-		} else {
-			p.triggerAction = TRIGGER_FIRE;
-			if (drivesDestroy) {
-				warnings.add(
-					"An IB3 trigger source drives both a break-on-trigger (fixed joint) and an " +
-						"activate-on-trigger (bomb/thruster) target through the same name; the source was set " +
-						"to activate, so the fixed joint will not break. Split the trigger name in the editor.",
-				);
+		case "Rectangle": {
+			const v = readVertices(rec);
+			const box = v.length === 4 ? rectangleFrom(v) : null;
+			if (box) {
+				const r = new Rectangle(box.cx - box.w / 2, box.cy - box.h / 2, box.w, box.h, false);
+				r.angle = box.angle;
+				return { primary: r, extra: [] };
 			}
+			// Not actually rectangular: a general convex quad.
+			return buildPolygon(v, x, y, warnings);
 		}
-	}
-}
-
-/** Read an IB3 vertex vector ([{x,y}, ...]). */
-function readVerts(od: Record<string, unknown>): { x: number; y: number }[] {
-	const raw = od.vertices as ArrayLike<{ x: unknown; y: unknown }> | undefined;
-	const out: { x: number; y: number }[] = [];
-	if (raw && typeof raw.length === "number") {
-		for (let i = 0; i < raw.length; i++) out.push({ x: num(raw[i].x), y: num(raw[i].y) });
-	}
-	return out;
-}
-
-function buildShape(nm: string, od: Record<string, unknown>, version: string, warnings: Set<string>): BuiltShape | null {
-	const cx = num(od.x);
-	const cy = num(od.y);
-
-	if (nm === "Circle") {
-		const c = new Circle(cx, cy, num(od.radius, 0.5), true);
-		c.angle = num(od.angle);
-		return { primary: c, extra: [] };
-	}
-	if (nm === "Bomb") {
-		const bomb = new Bomb(cx, cy, num(od.radius, 0.5), has(od, "blastRadius") ? num(od.blastRadius, 4) : 4, true);
-		bomb.angle = num(od.angle);
-		// strength: legacy field was `blastStrength`, then `strength` (Database.as:646-653).
-		if (has(od, "blastStrength")) bomb.strength = num(od.blastStrength, bomb.strength);
-		if (has(od, "strength")) bomb.strength = num(od.strength, bomb.strength);
-		if (has(od, "delay")) {
-			let d = num(od.delay);
-			// <=0.00.10a stored delay in frames@30fps; convert to ms (Database.as:656-664).
-			if (atOrBefore("0.00.10a", version)) d = (d / 30) * 1000;
-			bomb.delay = Math.trunc(d);
-		}
-		if (has(od, "delayAfterTrigger")) bomb.delayAfterTrigger = Boolean(od.delayAfterTrigger);
-		if (has(od, "explodeOnImpact")) bomb.explodeOnImpact = Boolean(od.explodeOnImpact);
-		if (has(od, "delayAfterImpact")) bomb.delayAfterImpact = Boolean(od.delayAfterImpact);
-		if (has(od, "repeat")) bomb.repeat = trunc(od.repeat);
-		if (has(od, "repeatable")) bomb.repeatable = Boolean(od.repeatable);
-		if (has(od, "sensitive")) bomb.sensitive = Boolean(od.sensitive);
-		if (has(od, "sensitivity")) {
-			let s = num(od.sensitivity);
-			// <=0.00.22a sensitivity remap (Database.as:696-699).
-			if (atOrBefore("0.00.22a", version)) s = (200 - (Math.sqrt(100 - (200 - s * 2)) + 10) * 10) / 2;
-			bomb.sensitivity = s;
-		}
-		if (has(od, "deflect")) bomb.deflect = Boolean(od.deflect);
-		return { primary: bomb, extra: [] };
-	}
-	if (nm === "Triangle") {
-		const v = readVerts(od);
-		if (v.length < 3) {
-			warnings.add("An IB3 triangle with fewer than 3 vertices was skipped.");
-			return null;
-		}
-		// Vertices are world-space (rotation is baked in), so angle stays 0.
-		const t = new Triangle(v[0].x, v[0].y, v[1].x, v[1].y, v[2].x, v[2].y);
-		return { primary: t, extra: [] };
-	}
-	if (nm === "Rectangle") {
-		const v = readVerts(od);
-		if (v.length === 4 && isNearRectangular(v)) {
-			const r = recoverRect(v);
-			// checkLimits=false keeps the exact recovered dimensions.
-			const rect = new Rectangle(r.cx - r.w / 2, r.cy - r.h / 2, r.w, r.h, false);
-			rect.angle = r.angle;
-			return { primary: rect, extra: [] };
-		}
-		// A non-axis-aligned IB3 "Rectangle" is just a convex quad — import it as a
-		// real Polygon (verts are world-space; the Polygon ctor normalizes winding).
-		return buildPolygonOrFallback(v, cx, cy, warnings);
-	}
-	if (nm === "Polygon") {
-		const v = readVerts(od);
-		return buildPolygonOrFallback(v, cx, cy, warnings);
+		case "Polygon":
+			return buildPolygon(readVertices(rec), x, y, warnings);
 	}
 	return null;
 }
 
+function buildBomb(rec: Rec, version: string): Bomb {
+	const bomb = new Bomb(num(rec.x), num(rec.y), num(rec.radius, 0.5), has(rec, "blastRadius") ? num(rec.blastRadius, 4) : 4, true);
+	bomb.angle = num(rec.angle);
+	// Older saves name the strength field `blastStrength`.
+	copyIf(rec, "blastStrength", (v) => num(v, bomb.strength), (v) => (bomb.strength = v));
+	copyIf(rec, "strength", (v) => num(v, bomb.strength), (v) => (bomb.strength = v));
+	copyIf(rec, "delay", num, (d) => {
+		const ms = savedAtOrBefore("0.00.10a", version) ? (d / 30) * 1000 : d;
+		bomb.delay = Math.trunc(ms);
+	});
+	copyIf(rec, "sensitivity", num, (s) => {
+		bomb.sensitivity = savedAtOrBefore("0.00.22a", version) ? (200 - (Math.sqrt(100 - (200 - s * 2)) + 10) * 10) / 2 : s;
+	});
+	copyIf(rec, "delayAfterTrigger", asBool, (v) => (bomb.delayAfterTrigger = v));
+	copyIf(rec, "explodeOnImpact", asBool, (v) => (bomb.explodeOnImpact = v));
+	copyIf(rec, "delayAfterImpact", asBool, (v) => (bomb.delayAfterImpact = v));
+	copyIf(rec, "repeat", int, (v) => (bomb.repeat = v));
+	copyIf(rec, "repeatable", asBool, (v) => (bomb.repeatable = v));
+	copyIf(rec, "sensitive", asBool, (v) => (bomb.sensitive = v));
+	copyIf(rec, "deflect", asBool, (v) => (bomb.deflect = v));
+	return bomb;
+}
+
 /**
- * Import an IB3 PolygonPart as a SINGLE Polygon part — including concave ones and
- * ones with more than b2_maxPolygonVertices verts. Polygon.Init ear-clips such a
- * ring into convex collision fixtures on one body (and the renderer draws its true
- * outline), so it faithfully reproduces IB3's single PolygonPart with correct
- * (possibly concave) collision. This replaces the old fan-triangulation fallback,
- * which was not only N welded parts instead of one but GEOMETRICALLY WRONG for
- * concave rings (a fan from v0 produces triangles outside a concave polygon).
- * Only a degenerate (<3 verts) or SELF-INTERSECTING ring — which ear-clipping
- * can't handle — still falls back to the fan (best effort) with a warning.
+ * Import a polygon as ONE Polygon part (concave or many-vertex rings are split
+ * into convex fixtures by Polygon.Init). Only degenerate or self-intersecting
+ * rings fall back to welded fan triangles.
  */
-function buildPolygonOrFallback(
-	v: { x: number; y: number }[],
-	cx: number,
-	cy: number,
-	warnings: Set<string>,
-): BuiltShape | null {
+function buildPolygon(v: Vec[], cx: number, cy: number, warnings: Set<string>): BuiltShape | null {
 	if (v.length >= 3 && Polygon.isSimple(v)) {
-		const poly = new Polygon(v.map((p) => new b2Vec2(p.x, p.y)));
-		return { primary: poly, extra: [] };
+		return { primary: new Polygon(v.map((p) => new b2Vec2(p.x, p.y))), extra: [] };
 	}
-	if (v.length < 3) return triangulate(v, cx, cy);
-	warnings.add("An IB3 polygon was self-intersecting and was approximated with welded triangles.");
-	return triangulate(v, cx, cy);
+	if (v.length >= 3) warnings.add("An IB3 polygon was self-intersecting and was approximated with welded triangles.");
+	return weldedFan(v, cx, cy);
 }
 
-/** Recover center/width/height/angle from a rectangle's 4 world-space verts. */
-function recoverRect(v: { x: number; y: number }[]): { cx: number; cy: number; w: number; h: number; angle: number } {
-	const cx = (v[0].x + v[1].x + v[2].x + v[3].x) / 4;
-	const cy = (v[0].y + v[1].y + v[2].y + v[3].y) / 4;
-	const w = dist(v[0], v[1]);
-	const h = dist(v[1], v[2]);
-	const angle = Math.atan2(v[1].y - v[0].y, v[1].x - v[0].x);
-	return { cx, cy, w, h, angle };
+/** If 4 world-space corners form a (possibly rotated) rectangle, return its box. */
+function rectangleFrom(v: Vec[]): { cx: number; cy: number; w: number; h: number; angle: number } | null {
+	const edge = (i: number) => ({ x: v[(i + 1) % 4].x - v[i].x, y: v[(i + 1) % 4].y - v[i].y });
+	const e = [edge(0), edge(1), edge(2), edge(3)];
+	const len = e.map((d) => Math.hypot(d.x, d.y));
+	const tol = 1e-3 * Math.max(1, len[0], len[1]);
+	if (Math.abs(len[0] - len[2]) > tol || Math.abs(len[1] - len[3]) > tol) return null;
+	const cos = (e[0].x * e[1].x + e[0].y * e[1].y) / (len[0] * len[1] || 1);
+	if (Math.abs(cos) >= 1e-2) return null;
+	return {
+		cx: (v[0].x + v[1].x + v[2].x + v[3].x) / 4,
+		cy: (v[0].y + v[1].y + v[2].y + v[3].y) / 4,
+		w: len[0],
+		h: len[1],
+		angle: Math.atan2(e[0].y, e[0].x),
+	};
 }
 
-/** Tolerance check that 4 verts form a (possibly rotated) rectangle. */
-function isNearRectangular(v: { x: number; y: number }[]): boolean {
-	const w1 = dist(v[0], v[1]);
-	const h1 = dist(v[1], v[2]);
-	const w2 = dist(v[2], v[3]);
-	const h2 = dist(v[3], v[0]);
-	const lenTol = 1e-3 * Math.max(1, w1, h1);
-	if (Math.abs(w1 - w2) > lenTol || Math.abs(h1 - h2) > lenTol) return false;
-	const eAx = v[1].x - v[0].x;
-	const eAy = v[1].y - v[0].y;
-	const eBx = v[2].x - v[1].x;
-	const eBy = v[2].y - v[1].y;
-	const denom = Math.hypot(eAx, eAy) * Math.hypot(eBx, eBy) || 1;
-	return Math.abs((eAx * eBx + eAy * eBy) / denom) < 1e-2;
-}
-
-/**
- * Fan-triangulate an N-gon (v0,vi,vi+1) into IB2 Triangles welded with
- * FixedJoints so they simulate as one rigid body (Database polygon load has no
- * IB2 polygon type). The first triangle is the "primary" joints resolve to.
- */
-function triangulate(v: { x: number; y: number }[], cx: number, cy: number): BuiltShape | null {
+/** Fan-triangulate from v0 and weld every triangle to the first at (cx, cy). */
+function weldedFan(v: Vec[], cx: number, cy: number): BuiltShape | null {
 	if (v.length < 3) return null;
 	const tris: Triangle[] = [];
-	for (let i = 1; i < v.length - 1; i++) {
-		tris.push(new Triangle(v[0].x, v[0].y, v[i].x, v[i].y, v[i + 1].x, v[i + 1].y));
-	}
+	for (let i = 1; i + 1 < v.length; i++) tris.push(new Triangle(v[0].x, v[0].y, v[i].x, v[i].y, v[i + 1].x, v[i + 1].y));
 	const extra: Part[] = [];
-	for (let i = 1; i < tris.length; i++) {
-		extra.push(tris[i]);
-		// Weld each subsequent triangle to the first at the polygon centre.
-		extra.push(new FixedJoint(tris[0], tris[i], cx, cy));
-	}
+	for (const t of tris.slice(1)) extra.push(t, new FixedJoint(tris[0], t, cx, cy));
 	return { primary: tris[0], extra };
 }
 
-function buildText(od: Record<string, unknown>, warnings: Set<string>): TextPart {
-	const text = has(od, "text") ? String(od.text) : "";
-	const t = new TextPart(null, num(od.x), num(od.y), num(od.width, 5), num(od.height, 2), text, true);
-	if (has(od, "size")) t.size = num(od.size, t.size);
-	if (has(od, "scaleWithZoom")) t.scaleWithZoom = Boolean(od.scaleWithZoom);
-	if (has(od, "keyShow")) t.displayKey = trunc(od.keyShow, t.displayKey);
-	// IB3 visible = !enableKey || visibleOnStart; IB2 alwaysVisible == shown-always,
-	// visibleOnStart seeds displayKeyPressed at Init (TextPart.as:61-64 mirrored).
-	const enableKey = has(od, "enableKey") ? Boolean(od.enableKey) : false;
-	t.alwaysVisible = !enableKey;
-	if (has(od, "visibleOnStart")) t.visibleOnStart = Boolean(od.visibleOnStart);
-	// IB3 text rotation maps directly (applied in Draw.ts).
-	if (has(od, "angle")) t.angle = num(od.angle);
+function buildText(rec: Rec): TextPart {
+	const t = new TextPart(null, num(rec.x), num(rec.y), num(rec.width, 5), num(rec.height, 2), has(rec, "text") ? String(rec.text) : "", true);
+	copyIf(rec, "size", (v) => num(v, t.size), (v) => (t.size = v));
+	copyIf(rec, "scaleWithZoom", asBool, (v) => (t.scaleWithZoom = v));
+	copyIf(rec, "keyShow", (v) => int(v, t.displayKey), (v) => (t.displayKey = v));
+	// A key-toggled text is not always visible; visibleOnStart is its initial state.
+	t.alwaysVisible = !(has(rec, "enableKey") && Boolean(rec.enableKey));
+	copyIf(rec, "visibleOnStart", asBool, (v) => (t.visibleOnStart = v));
+	copyIf(rec, "angle", num, (v) => (t.angle = v));
 	return t;
 }
 
-function buildJoint(od: Record<string, unknown>, shapeByIndex: (ShapePart | null)[], warnings: Set<string>): JointPart | null {
-	const nm = od.name;
-	const i1 = trunc(od.part1Index, -1);
-	const i2 = trunc(od.part2Index, -1);
-	const p1 = i1 >= 0 && i1 < shapeByIndex.length ? shapeByIndex[i1] : null;
-	const p2 = i2 >= 0 && i2 < shapeByIndex.length ? shapeByIndex[i2] : null;
-	if (!p1 || !p2) {
-		warnings.add("A joint referenced a missing/unmapped part and was skipped.");
-		return null;
-	}
+/** Their limits use Number.MAX_VALUE for "unlimited"; anything this large counts. */
+const UNLIMITED = 1e30;
 
-	// A joint is a trigger TARGET: its triggerList is a CSV of source names it
-	// listens to — the SAME field/format as IB2 target triggerList, so copy it
-	// verbatim (see mapIB3Triggers). The per-type ACTION (rotate direction /
-	// expand-contract / break) is resolved/warned in resolveIB3TriggerActions.
-	const jointTriggerList = has(od, "triggerList") ? String(od.triggerList) : "";
-
-	if (nm === "Fixed joint") {
-		const fj = new FixedJoint(p1, p2, num(od.x), num(od.y));
-		fj.triggerList = jointTriggerList;
+function buildJoint(kind: string, rec: Rec, a: ShapePart, b: ShapePart): JointPart | null {
+	// A joint's triggerList (CSV of source names it listens to) has the same
+	// meaning and format as ours. Its ACTION is inferred later.
+	const triggerList = has(rec, "triggerList") ? String(rec.triggerList) : "";
+	if (kind === "Fixed joint") {
+		const fj = new FixedJoint(a, b, num(rec.x), num(rec.y));
+		fj.triggerList = triggerList;
 		return fj;
 	}
-	if (nm === "Rotating joint") {
-		const rj = new RevoluteJoint(p1, p2, num(od.x), num(od.y));
-		rj.triggerList = jointTriggerList;
-		if (has(od, "enableMotor")) rj.enableMotor = Boolean(od.enableMotor);
-		if (has(od, "autoCW")) rj.autoCW = Boolean(od.autoCW);
-		if (has(od, "autoCCW")) rj.autoCCW = Boolean(od.autoCCW);
-		if (has(od, "keyCW")) rj.motorCWKey = trunc(od.keyCW, rj.motorCWKey);
-		if (has(od, "keyCCW")) rj.motorCCWKey = trunc(od.keyCCW, rj.motorCCWKey);
-		if (has(od, "strength")) rj.motorStrength = num(od.strength) / 3; // torque s3*10 == s2*30
-		if (has(od, "speed")) rj.motorSpeed = num(od.speed);
-		if (has(od, "floppy")) rj.isStiff = !Boolean(od.floppy);
-		// IB3 limits are POSITIVE degrees; lower is negated at Init. MAX_VALUE == unlimited.
-		const NO_LIMIT = 1e30;
-		const upper = has(od, "upperLimit") ? num(od.upperLimit, Number.MAX_VALUE) : Number.MAX_VALUE;
-		const lower = has(od, "lowerLimit") ? num(od.lowerLimit, Number.MAX_VALUE) : Number.MAX_VALUE;
-		rj.motorUpperLimit = upper >= NO_LIMIT ? Number.MAX_VALUE : upper;
-		rj.motorLowerLimit = lower >= NO_LIMIT ? -Number.MAX_VALUE : -lower;
-		// Per-direction key enable maps directly (IB3 RotatingJoint.as:37-39).
-		if (has(od, "enableKeyCW")) rj.enableKeyCW = Boolean(od.enableKeyCW);
-		if (has(od, "enableKeyCCW")) rj.enableKeyCCW = Boolean(od.enableKeyCCW);
+	if (kind === "Rotating joint") {
+		const rj = new RevoluteJoint(a, b, num(rec.x), num(rec.y));
+		rj.triggerList = triggerList;
+		copyIf(rec, "enableMotor", asBool, (v) => (rj.enableMotor = v));
+		copyIf(rec, "autoCW", asBool, (v) => (rj.autoCW = v));
+		copyIf(rec, "autoCCW", asBool, (v) => (rj.autoCCW = v));
+		copyIf(rec, "keyCW", (v) => int(v, rj.motorCWKey), (v) => (rj.motorCWKey = v));
+		copyIf(rec, "keyCCW", (v) => int(v, rj.motorCCWKey), (v) => (rj.motorCCWKey = v));
+		copyIf(rec, "strength", num, (v) => (rj.motorStrength = v / 3));
+		copyIf(rec, "speed", num, (v) => (rj.motorSpeed = v));
+		copyIf(rec, "floppy", asBool, (v) => (rj.isStiff = !v));
+		const upper = has(rec, "upperLimit") ? num(rec.upperLimit, Number.MAX_VALUE) : Number.MAX_VALUE;
+		const lower = has(rec, "lowerLimit") ? num(rec.lowerLimit, Number.MAX_VALUE) : Number.MAX_VALUE;
+		rj.motorUpperLimit = upper >= UNLIMITED ? Number.MAX_VALUE : upper;
+		rj.motorLowerLimit = lower >= UNLIMITED ? -Number.MAX_VALUE : -lower;
+		copyIf(rec, "enableKeyCW", asBool, (v) => (rj.enableKeyCW = v));
+		copyIf(rec, "enableKeyCCW", asBool, (v) => (rj.enableKeyCCW = v));
 		return rj;
 	}
-	if (nm === "Sliding joint") {
-		const pj = new PrismaticJoint(
-			p1,
-			p2,
-			num(od.anchor1x),
-			num(od.anchor1y),
-			num(od.anchor2x),
-			num(od.anchor2y),
-		);
-		pj.triggerList = jointTriggerList;
-		if (has(od, "enableMotor")) pj.enablePiston = Boolean(od.enableMotor);
-		if (has(od, "strength")) pj.pistonStrength = num(od.strength); // both maxMotorForce = s*30
-		if (has(od, "speed")) pj.pistonSpeed = num(od.speed) * 2.5; // IB2 drives speed*0.4
-		if (has(od, "floppy")) pj.isStiff = !Boolean(od.floppy);
-		// Independent auto directions map directly (IB3 SlidingJoint.as:53-55).
-		if (has(od, "autoExpand")) pj.autoExpand = Boolean(od.autoExpand);
-		if (has(od, "autoRetract")) pj.autoRetract = Boolean(od.autoRetract);
-		// autoOscillate stays the both-directions shortcut for legacy readers/UI.
+	if (kind === "Sliding joint") {
+		const pj = new PrismaticJoint(a, b, num(rec.anchor1x), num(rec.anchor1y), num(rec.anchor2x), num(rec.anchor2y));
+		pj.triggerList = triggerList;
+		copyIf(rec, "enableMotor", asBool, (v) => (pj.enablePiston = v));
+		copyIf(rec, "strength", num, (v) => (pj.pistonStrength = v));
+		copyIf(rec, "speed", num, (v) => (pj.pistonSpeed = v * 2.5));
+		copyIf(rec, "floppy", asBool, (v) => (pj.isStiff = !v));
+		copyIf(rec, "autoExpand", asBool, (v) => (pj.autoExpand = v));
+		copyIf(rec, "autoRetract", asBool, (v) => (pj.autoRetract = v));
 		pj.autoOscillate = pj.autoExpand && pj.autoRetract;
-		if (has(od, "keyExpand")) pj.pistonUpKey = trunc(od.keyExpand, pj.pistonUpKey);
-		if (has(od, "keyRetract")) pj.pistonDownKey = trunc(od.keyRetract, pj.pistonDownKey);
-		if (has(od, "collA")) pj.collA = Boolean(od.collA);
-		if (has(od, "collB")) pj.collB = Boolean(od.collB);
-		if (has(od, "collC")) pj.collC = Boolean(od.collC);
-		if (has(od, "collD")) pj.collD = Boolean(od.collD);
-		// Same derivation as applyCommonShapeFields: IB3 has no aggregate flag.
-		pj.collide = pj.collA || pj.collB || pj.collC || pj.collD;
-		if (has(od, "selfColl")) pj.subColl = Boolean(od.selfColl);
-		if (has(od, "buoyant")) pj.buoyant = Boolean(od.buoyant);
-		// Begin-expanded + per-direction key enable map directly (IB3
-		// SlidingJoint.as:57 / :89-91).
-		if (has(od, "beginExpanded")) pj.beginExpanded = Boolean(od.beginExpanded);
-		if (has(od, "enableKeyExpand")) pj.enableKeyExpand = Boolean(od.enableKeyExpand);
-		if (has(od, "enableKeyRetract")) pj.enableKeyRetract = Boolean(od.enableKeyRetract);
+		copyIf(rec, "keyExpand", (v) => int(v, pj.pistonUpKey), (v) => (pj.pistonUpKey = v));
+		copyIf(rec, "keyRetract", (v) => int(v, pj.pistonDownKey), (v) => (pj.pistonDownKey = v));
+		applyCollisionLayers(pj, rec);
+		copyIf(rec, "selfColl", asBool, (v) => (pj.subColl = v));
+		copyIf(rec, "buoyant", asBool, (v) => (pj.buoyant = v));
+		copyIf(rec, "beginExpanded", asBool, (v) => (pj.beginExpanded = v));
+		copyIf(rec, "enableKeyExpand", asBool, (v) => (pj.enableKeyExpand = v));
+		copyIf(rec, "enableKeyRetract", asBool, (v) => (pj.enableKeyRetract = v));
 		return pj;
 	}
 	return null;
 }
 
-/** Material + collision + flags common to every IB3 ShapePart (Database.as:716-787). */
-function applyCommonShapeFields(shape: ShapePart, od: Record<string, unknown>, version: string, warnings: Set<string>): void {
-	// density passes through (both engines: (d+5)/10; IB2 Init unclamped).
-	if (has(od, "density")) shape.density = num(od.density, shape.density);
-	if (has(od, "friction")) {
-		// IB3 friction (Box2D f3/40) -> IB2 UI (Box2D (f2+5)/40) => f2 = f3 - 5. The
-		// IB2 range is now widened to cover IB3's full 0..40 (partDefaults MIN/MAX_
-		// FRICTION = -5..35), so IB3 values map without clamping; the clamp only trips
-		// on malformed out-of-IB3-range input.
-		const conv = num(od.friction) - 5;
-		shape.friction = clamp(MIN_FRICTION, MAX_FRICTION, conv);
-		if (conv < MIN_FRICTION || conv > MAX_FRICTION)
-			warnings.add("Some friction values were outside the supported range and were clamped.");
-	}
-	if (has(od, "restitution")) {
-		let r = num(od.restitution);
-		if (atOrBefore("0.00.18a", version)) r = (r / 54.8) * 40; // pre-0.00.18a fix-up
-		// IB3 restitution (Box2D r3/40) -> IB2 UI (Box2D (r2+8)/50) => r2 = r3*1.25 - 8.
-		// IB2 range widened to -8..42 to cover IB3's 0..40 without clamping.
-		const conv = r * 1.25 - 8;
-		shape.restitution = clamp(MIN_RESTITUTION, MAX_RESTITUTION, conv);
-		if (conv < MIN_RESTITUTION || conv > MAX_RESTITUTION)
-			warnings.add("Some restitution values were outside the supported range and were clamped.");
-	}
-	if (has(od, "selfColl")) shape.subColl = Boolean(od.selfColl);
-	if (has(od, "buoyant")) shape.buoyant = Boolean(od.buoyant);
-	if (has(od, "fixated")) shape.isStatic = Boolean(od.fixated);
-	// IB3 fixedRotation -> IB2 ShapePart.fixedRotation (direct; applied at Init).
-	if (has(od, "fixedRotation")) shape.fixedRotation = Boolean(od.fixedRotation);
-	if (has(od, "cameraFocus")) shape.isCameraFocus = Boolean(od.cameraFocus);
-	if (has(od, "draggable")) shape.undragable = !Boolean(od.draggable);
-	if (has(od, "collA")) shape.collA = Boolean(od.collA);
-	if (has(od, "collB")) shape.collB = Boolean(od.collB);
-	if (has(od, "collC")) shape.collC = Boolean(od.collC);
-	if (has(od, "collD")) shape.collD = Boolean(od.collD);
-	shape.collide = shape.collA || shape.collB || shape.collC || shape.collD;
-	// Trigger wiring (see mapIB3Triggers). A Bomb is a trigger TARGET (its
-	// triggerList is the detonate-listen CSV → IB2 Bomb.triggerList); every other
-	// shape is a trigger SOURCE (its triggerList is its broadcast NAME → IB2
-	// triggerName). The source ACTION is resolved later in resolveIB3TriggerActions.
-	if (has(od, "triggerList") && String(od.triggerList).replace(/[, ]/g, "") !== "") {
+function buildThruster(rec: Rec, target: ShapePart): Thrusters {
+	const t = new Thrusters(target, num(rec.x), num(rec.y));
+	copyIf(rec, "angle", num, (v) => (t.angle = v - Math.PI / 2));
+	copyIf(rec, "strength", num, (v) => {
+		const force = clamp(0, 40, v) * (452 / 3);
+		t.strength = Math.sqrt(Math.max(0, (force - 10) / 10));
+	});
+	copyIf(rec, "thrustKey", int, (v) => (t.thrustKey = v));
+	copyIf(rec, "autoOn", asBool, (v) => (t.autoOn = v));
+	copyIf(rec, "enableKey", asBool, (v) => (t.enableKey = v));
+	copyIf(rec, "triggerList", String, (v) => (t.triggerList = v));
+	return t;
+}
+
+/** Layer flags A-D; there is no aggregate flag in the source, so derive `collide`. */
+function applyCollisionLayers(p: { collA: boolean; collB: boolean; collC: boolean; collD: boolean; collide: boolean }, rec: Rec): void {
+	copyIf(rec, "collA", asBool, (v) => (p.collA = v));
+	copyIf(rec, "collB", asBool, (v) => (p.collB = v));
+	copyIf(rec, "collC", asBool, (v) => (p.collC = v));
+	copyIf(rec, "collD", asBool, (v) => (p.collD = v));
+	p.collide = p.collA || p.collB || p.collC || p.collD;
+}
+
+/** Material, collision and behaviour flags shared by every shape record. */
+function applyShapeFields(shape: ShapePart, rec: Rec, version: string, warnings: Set<string>): void {
+	copyIf(rec, "density", (v) => num(v, shape.density), (v) => (shape.density = v));
+	copyIf(rec, "friction", num, (f) => {
+		const ours = f - 5;
+		shape.friction = clamp(MIN_FRICTION, MAX_FRICTION, ours);
+		if (ours !== shape.friction) warnings.add("Some friction values were outside the supported range and were clamped.");
+	});
+	copyIf(rec, "restitution", num, (r) => {
+		const scaled = savedAtOrBefore("0.00.18a", version) ? (r / 54.8) * 40 : r;
+		const ours = scaled * 1.25 - 8;
+		shape.restitution = clamp(MIN_RESTITUTION, MAX_RESTITUTION, ours);
+		if (ours !== shape.restitution) warnings.add("Some restitution values were outside the supported range and were clamped.");
+	});
+	copyIf(rec, "selfColl", asBool, (v) => (shape.subColl = v));
+	copyIf(rec, "buoyant", asBool, (v) => (shape.buoyant = v));
+	copyIf(rec, "fixated", asBool, (v) => (shape.isStatic = v));
+	copyIf(rec, "fixedRotation", asBool, (v) => (shape.fixedRotation = v));
+	copyIf(rec, "cameraFocus", asBool, (v) => (shape.isCameraFocus = v));
+	copyIf(rec, "draggable", asBool, (v) => (shape.undragable = !v));
+	applyCollisionLayers(shape, rec);
+	// triggerList on a bomb lists what it LISTENS to; on any other shape it is
+	// the name the shape BROADCASTS (our triggerName). Actions are inferred later.
+	if (has(rec, "triggerList") && String(rec.triggerList).replace(/[, ]/g, "") !== "") {
 		if (shape instanceof Bomb) {
-			shape.triggerList = String(od.triggerList);
+			shape.triggerList = String(rec.triggerList);
 		} else {
-			shape.triggerName = String(od.triggerList);
+			shape.triggerName = String(rec.triggerList);
 			shape.onGroundHit = false;
 			shape.onSameName = false;
 		}
 	}
 }
 
-/** Colour/opacity/outline/terrain common to every IB3 Part (Database.as:1026-1059). */
-function applyCommonPartFields(p: Part, od: Record<string, unknown>, warnings: Set<string>): void {
-	const anyp = p as unknown as Record<string, unknown>;
-	if (has(od, "terrain") && "terrain" in anyp) anyp.terrain = Boolean(od.terrain);
-	if (has(od, "color") && "red" in anyp) {
-		const c = num(od.color);
-		anyp.red = red(c);
-		anyp.green = green(c);
-		anyp.blue = blue(c);
+/** Colour, opacity, outline and display flags shared by every part record. */
+function applyAppearance(p: Part, rec: Rec, warnings: Set<string>): void {
+	const target = p as unknown as Rec;
+	if (has(rec, "terrain") && "terrain" in target) target.terrain = Boolean(rec.terrain);
+	if (has(rec, "color") && "red" in target) [target.red, target.green, target.blue] = rgb(num(rec.color));
+	if (has(rec, "opacity") && "opacity" in target) target.opacity = int(rec.opacity);
+	if (has(rec, "outlines") && "outline" in target) target.outline = Boolean(rec.outlines);
+	copyIf(rec, "graphicType", int, (v) => (p.graphicType = v));
+	copyIf(rec, "borderOpacity", int, (v) => (p.borderOpacity = v));
+	copyIf(rec, "locked", asBool, (v) => (p.locked = v));
+	copyIf(rec, "visualInSim", asBool, (v) => (p.visualInSim = v));
+	copyIf(rec, "scaleToZoom", asBool, (v) => (p.scaleToZoom = v));
+	if (has(rec, "partOfChallenge") && rec.partOfChallenge) warnings.add("IB3 challenge-locked parts were imported as normal parts.");
+}
+
+// --- triggers --------------------------------------------------------------
+//
+// Our trigger model (src/core/triggers.ts): a SOURCE shape has a name
+// (triggerName) and an ACTION (rotate CW/CCW, expand/contract, fire, destroy);
+// a TARGET lists the source names it listens to (triggerList). IncrediBots 3
+// saves keep only the names: targets' triggerList and the source shapes' own
+// triggerList (imported as triggerName above). The ACTION is therefore inferred
+// from what each target type can do: bombs only detonate and thrusters only
+// thrust (FIRE), fixed joints only break (DESTROY). Rotating and sliding joints
+// need a direction the save never recorded, so they stay inert (with a warning)
+// until the user picks one.
+
+function inferTriggerActions(parts: Part[], warnings: Set<string>): void {
+	const names = (csv: string): string[] => csv.replace(/ /g, "").split(",").filter(Boolean);
+	const fireNames = new Set<string>();
+	const breakNames = new Set<string>();
+	for (const p of parts) {
+		if (p instanceof Bomb || p instanceof Thrusters) names(p.triggerList).forEach((n) => fireNames.add(n));
+		else if (p instanceof FixedJoint) names(p.triggerList).forEach((n) => breakNames.add(n));
+		else if ((p instanceof RevoluteJoint || p instanceof PrismaticJoint) && names(p.triggerList).length > 0) {
+			warnings.add(
+				"An IB3 rotating/sliding joint's trigger direction is not stored in the IB3 format; " +
+					"the joint was wired to its trigger source but its rotate/expand direction defaults to " +
+					"inactive and must be set in the editor.",
+			);
+		}
 	}
-	if (has(od, "opacity") && "opacity" in anyp) anyp.opacity = trunc(od.opacity);
-	if (has(od, "outlines") && "outline" in anyp) anyp.outline = Boolean(od.outlines);
-	// IB3 superset fields on Part (Database.as:934/938/987/991/1044/1048/1056). Now
-	// first-class IB2 fields, so map them straight across (no data loss).
-	if (has(od, "graphicType")) p.graphicType = trunc(od.graphicType);
-	if (has(od, "borderOpacity")) p.borderOpacity = trunc(od.borderOpacity);
-	if (has(od, "locked")) p.locked = Boolean(od.locked);
-	if (has(od, "visualInSim")) p.visualInSim = Boolean(od.visualInSim);
-	if (has(od, "scaleToZoom")) p.scaleToZoom = Boolean(od.scaleToZoom);
-	if (has(od, "partOfChallenge") && od.partOfChallenge) {
-		warnings.add("IB3 challenge-locked parts were imported as normal parts.");
+	for (const p of parts) {
+		if (!(p instanceof ShapePart) || p instanceof Bomb) continue;
+		const own = names(p.triggerName);
+		if (own.length === 0) continue;
+		const fires = own.some((n) => fireNames.has(n));
+		const breaks = own.some((n) => breakNames.has(n));
+		p.triggerAction = breaks && !fires ? TRIGGER_DESTROY : TRIGGER_FIRE;
+		if (breaks && fires) {
+			warnings.add(
+				"An IB3 trigger source drives both a break-on-trigger (fixed joint) and an " +
+					"activate-on-trigger (bomb/thruster) target through the same name; the source was set " +
+					"to activate, so the fixed joint will not break. Split the trigger name in the editor.",
+			);
+		}
 	}
 }
 
 // --- sandbox settings ------------------------------------------------------
 
-function mapSettings(s: Record<string, unknown>, version: string, warnings: Set<string>): SandboxSettings {
-	// gravityY is an IB3 1..40 UI value; convert to the raw m/s^2 IB2 uses. When
-	// absent, fall back to IB3's OWN default gravity (GRAVITY_DEF=16, SandboxSettings.as
-	// :17) converted (~9.809) — NOT IB2's 15 — so a gravityY-less IB3 code matches how
-	// IB3 itself would load it. (AMF always serializes gravityY, so this is belt-and-suspenders.)
+/** skyType -> our background (-1 custom colour, 0 sky, 1 space, 2 night). */
+const SKY_TO_BACKGROUND: Record<number, number> = {
+	[-1]: SandboxSettings.BACKGROUND_SOLID_COLOUR,
+	0: SandboxSettings.BACKGROUND_SKY,
+	1: SandboxSettings.BACKGROUND_SPACE,
+	2: SandboxSettings.BACKGROUND_NIGHT,
+};
+
+/** Water fields share our names; [field, reader]. */
+const WATER_FIELDS: [keyof SandboxSettings & string, (v: unknown, d: number) => number | boolean][] = [
+	["waterEnabled", (v) => Boolean(v)],
+	["waterType", (v) => int(v)],
+	["waterDensity", (v, d) => num(v, d)],
+	["waterHeight", (v) => num(v)],
+	["waterColor", (v) => num(v)],
+	["waterOpacity", (v) => int(v)],
+	["waterLinearDrag", (v) => num(v)],
+	["waterAngularDrag", (v) => num(v)],
+	["waterHeightOsc", (v) => num(v)],
+	["waterHeightOscSpeed", (v) => int(v)],
+	["waterTiltOsc", (v) => num(v)],
+	["waterTiltOscSpeed", (v) => num(v)],
+];
+
+function mapSettings(s: Rec, version: string, warnings: Set<string>): SandboxSettings {
+	// Gravity is stored as a UI value; 16 when absent.
 	const gravity = num(has(s, "gravityY") ? s.gravityY : 16, 16) / GRAVITY_DIVISOR;
-	// IB3 superset: horizontal gravity (same UI->m/s^2 conversion) + restitution mode.
-	const gravityX = has(s, "gravityX") ? num(s.gravityX) / GRAVITY_DIVISOR : 0;
-	const restitutionType = has(s, "restitutionType") ? trunc(s.restitutionType) : 0;
-
-	// IB3 world size SMALL..XLARGE (0..3, Ground.as:19-25) maps 1:1 to IB2.
-	let size = 0;
-	if (has(s, "size")) size = clamp(0, 3, trunc(s.size));
-
-	// IB3 groundType SHORE(0) -> IB2 LAND; ISLAND(1) -> IB2 ISLAND (Ground.as:15-17).
-	let terrainType = SandboxSettings.TERRAIN_LAND;
-	if (has(s, "groundType") && trunc(s.groundType) === 1) {
-		terrainType = SandboxSettings.TERRAIN_ISLAND;
-	}
-
-	// IB3 `theme` picks a decor gradient BY groundType (Ground.TYPEGRADIENTS is
-	// indexed by type, not by `theme`), so the field drives no rendering or
-	// physics in IB3; there is nothing to lose and no warning is needed.
+	const size = has(s, "size") ? clamp(0, 3, int(s.size)) : 0;
+	// groundType 0 = shore (our LAND on style-1 ground), 1 = island.
+	const terrainType = has(s, "groundType") && int(s.groundType) === 1 ? SandboxSettings.TERRAIN_ISLAND : SandboxSettings.TERRAIN_LAND;
+	// The saved `theme` has no visible effect on their ground, so it is not mapped.
 	const terrainTheme = 0;
 
-	// skyType/skyColor -> background (+RGB when custom/solid).
-	let background = SandboxSettings.BACKGROUND_SKY;
-	let br = 0;
-	let bg = 0;
-	let bb = 0;
-	const st = has(s, "skyType") ? trunc(s.skyType) : 0;
-	if (st === -1) {
-		background = SandboxSettings.BACKGROUND_SOLID_COLOUR; // Sky.CUSTOM
-	} else if (st === 0) {
-		background = SandboxSettings.BACKGROUND_SKY;
-	} else if (st === 1) {
-		background = SandboxSettings.BACKGROUND_SPACE;
-	} else if (st === 2) {
-		background = SandboxSettings.BACKGROUND_NIGHT;
-	} else {
+	const skyType = has(s, "skyType") ? int(s.skyType) : 0;
+	let background = SKY_TO_BACKGROUND[skyType];
+	if (background === undefined) {
 		background = SandboxSettings.BACKGROUND_SKY;
 		warnings.add("IB3 sky type has no IB2 equivalent; imported as blue sky.");
 	}
-	if (background === SandboxSettings.BACKGROUND_SOLID_COLOUR && has(s, "skyColor")) {
-		const c = num(s.skyColor);
-		br = red(c);
-		bg = green(c);
-		bb = blue(c);
-	}
+	const [br, bg, bb] = background === SandboxSettings.BACKGROUND_SOLID_COLOUR && has(s, "skyColor") ? rgb(num(s.skyColor)) : [0, 0, 0];
 
 	const settings = new SandboxSettings(gravity, size, terrainType, terrainTheme, background, br, bg, bb);
+	const writable = settings as unknown as Record<string, number | boolean>;
+	for (const [field, read] of WATER_FIELDS) {
+		if (has(s, field)) writable[field] = read(s[field], writable[field] as number);
+	}
+	if (!has(s, "waterHeightOscSpeed") && savedAtOrBefore("0.00.10a", version)) settings.waterHeightOscSpeed = 4000;
 
-	// Water fields — verbatim (Database.as:538-593; ExtractSandboxSettings).
-	if (has(s, "waterEnabled")) settings.waterEnabled = Boolean(s.waterEnabled);
-	if (has(s, "waterType")) settings.waterType = trunc(s.waterType);
-	if (has(s, "waterDensity")) settings.waterDensity = num(s.waterDensity, settings.waterDensity);
-	if (has(s, "waterHeight")) settings.waterHeight = num(s.waterHeight);
-	if (has(s, "waterColor")) settings.waterColor = num(s.waterColor);
-	if (has(s, "waterOpacity")) settings.waterOpacity = trunc(s.waterOpacity);
-	if (has(s, "waterLinearDrag")) settings.waterLinearDrag = num(s.waterLinearDrag);
-	if (has(s, "waterAngularDrag")) settings.waterAngularDrag = num(s.waterAngularDrag);
-	if (has(s, "waterHeightOsc")) settings.waterHeightOsc = num(s.waterHeightOsc);
-	if (has(s, "waterHeightOscSpeed")) settings.waterHeightOscSpeed = trunc(s.waterHeightOscSpeed);
-	else if (atOrBefore("0.00.10a", version)) settings.waterHeightOscSpeed = 4000; // Database.as:574-581
-	if (has(s, "waterTiltOsc")) settings.waterTiltOsc = num(s.waterTiltOsc);
-	if (has(s, "waterTiltOscSpeed")) settings.waterTiltOscSpeed = num(s.waterTiltOscSpeed);
-
-	// IB3 bots were tuned on Box2DFlash 2.1a, so an imported IB3 design defaults to
-	// the IB3 physics engine (1) — GameCore runs it on src/Box2D21 at play time
-	// (P1.5b-2b). Native/CE/Jaybit codes never reach here and keep engine 0.
+	settings.gravityX = has(s, "gravityX") ? num(s.gravityX) / GRAVITY_DIVISOR : 0;
+	settings.restitutionType = has(s, "restitutionType") ? int(s.restitutionType) : 0;
+	// These bots were tuned on Box2DFlash 2.1a and positioned for the shore/island
+	// ground layout, so default to that engine and ground style.
 	settings.physicsEngine = SandboxSettings.ENGINE_IB3;
-	// IB3 superset physics fields (IB2 had neither; default 0/0 = classic behaviour).
-	settings.gravityX = gravityX;
-	settings.restitutionType = restitutionType;
-
-	// IB3 bots are positioned in IB3 WORLD COORDINATES, so they only rest on
-	// IB3-shaped sandbox ground (SHORE/ISLAND, surface at y=-1 — completely
-	// different from IB2's platform at y=12). Flag the ground style so
-	// buildTerrainParts/computeBounds build the IB3 sandbox for this design.
 	settings.groundStyle = SandboxSettings.GROUND_STYLE_IB3;
-
 	return settings;
 }

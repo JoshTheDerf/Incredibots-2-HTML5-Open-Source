@@ -7,26 +7,25 @@
 // conversions (density (v+5)/10, friction/restitution v/40, motor torque/force,
 // deg->rad limits) already happened in the shared part code before the def
 // reached here, so this adapter copies the converted values verbatim — it does
-// NOT re-convert. See the IB3 decompiled Parts/*.as for the ground-truth 2.1a
-// build (cited inline); the shared TS part code mirrors that build's SHAPE, and
-// this adapter supplies the 2.1a API calls.
+// NOT re-convert. The shared TS part code decides WHAT to build; this adapter
+// supplies the 2.1a API calls.
 //
 // KEY 2.1a-vs-2.0 differences handled here:
 //  - World: `new b2World(gravity, doSleep)` (no world AABB bounds; 2.1a uses a
 //    dynamic tree). Step takes SEPARATE velocity/position iteration counts and
-//    does not auto-clear forces, so step() clears them (IB3/2.1a convention;
+//    does not auto-clear forces, so step() clears them (2.1a convention;
 //    box2d21-smoke.test.ts ClearForces after each Step).
 //  - Bodies are typed (b2_staticBody/b2_dynamicBody) at creation. The 2.0 model
 //    infers static-ness from a later zero-mass assignment, so createBody makes
-//    every body DYNAMIC and setMass(zero) flips it static (IB3 ShapePart
-//    AddToBody :211-231: static -> SetMassData(empty); dynamic -> ResetMassData).
+//    every body DYNAMIC and setMass(zero) flips it static
+//    (static -> SetType(static); dynamic -> ResetMassData).
 //  - Shapes attach as b2Fixtures (b2FixtureDef density/friction/restitution/
 //    filter/isSensor/userData) via body.CreateFixture; a b2Fixture IS the shape
 //    handle S (so contact fixtures compare == a part's stored GetShape()).
 //  - Fixed-joint welds need no joint object: the shared part code re-inits the
 //    welded partner onto the SAME body, so createShape simply adds a second
-//    fixture (IB3 FixedJoint.as:47-51 stores no physics object; the weld IS the
-//    shared body). A TRIGGERED fixed joint still arrives here as a revolute def
+//    fixture (a fixed joint stores no physics object; the weld IS the shared
+//    body). A TRIGGERED fixed joint still arrives here as a revolute def
 //    with zero limits (a locked hinge) so TRIGGER_DESTROY can break it.
 
 import { b2Joint as b2Joint20, b2Shape as b2Shape20 } from "../../Box2D";
@@ -45,8 +44,8 @@ import {
 	b2AABB,
 	b2Body,
 	b2BodyDef as b2BodyDef21,
-	b2BuoyancyController,
 	b2CircleShape,
+	b2Controller,
 	b2FixtureDef,
 	b2MouseJointDef as b2MouseJointDef21,
 	b2PolygonShape,
@@ -55,12 +54,10 @@ import {
 	b2RayCastOutput,
 	b2RevoluteJointDef as b2RevoluteJointDef21,
 	b2Settings as b2Settings21,
-	b2TideController,
 	b2Vec2,
-	b2WaveController,
 	b2World,
 } from "../../Box2D21";
-import type { b2Contact, b2Fixture, b2Joint, b2MassData as b2MassData21 } from "../../Box2D21";
+import type { b2Contact, b2Fixture, b2Joint, b2MassData as b2MassData21, b2TimeStep, b2ControllerEdge } from "../../Box2D21";
 import { installBox2D21Contacts } from "./Box2D21Contacts";
 import type {
 	BodyTransform,
@@ -72,17 +69,68 @@ import type {
 	WaterSurfaceReadback,
 	WorldDef,
 } from "./PhysicsBackend";
-import { WATER_TYPE_WAVE } from "./PhysicsBackend";
+import { addSubmersion, applyFluidLoads, FluidSurface, type FluidBody, type Submersion } from "./fluid";
 
-/** The engine-1 water controllers (a tide or a wave; both extend b2BuoyancyController). */
-type WaterController21 = b2BuoyancyController | b2WaveController;
+/**
+ * Engine-1 water controller: the 2.1a counterpart of engine 0's controller
+ * (same FluidSurface + force law; see Box2D20Backend.ts). Stepped by the 2.1a
+ * b2World.Solve controller hook. Fixtures whose userData carries a falsy
+ * isBuoyant flag are ignored.
+ */
+class WaterController21 extends b2Controller {
+	readonly surface: FluidSurface;
+
+	constructor(def: WaterControllerDef) {
+		super();
+		this.surface = new FluidSurface(def);
+	}
+
+	public Step(step: b2TimeStep): void {
+		this.surface.advance(step.dt);
+		if (!this.m_bodyList) return;
+		const g = this.GetWorld().GetGravity();
+		const waveTrain = this.surface.isWaveTrain;
+		for (let edge: b2ControllerEdge | null = this.m_bodyList; edge; edge = edge.nextBody) {
+			const body: b2Body = edge.body;
+			const x = body.GetPosition().x;
+			if (this.surface.isDisturbedAt(x)) body.SetAwake(true);
+			// See Box2D20Backend's controller: only a wave-train surface is
+			// static enough to leave sleeping bodies alone.
+			else if (waveTrain && !body.IsAwake()) continue;
+			const plane = this.surface.planeAt(x);
+			const normal = new b2Vec2(plane.nx, plane.ny);
+			const xf = body.GetTransform();
+			const total: Submersion = { area: 0, cx: 0, cy: 0 };
+			const centroid = new b2Vec2();
+			for (let fixture = body.GetFixtureList(); fixture; fixture = fixture.GetNext()) {
+				const ud = fixture.GetUserData();
+				if (ud && !ud.isBuoyant) continue;
+				const area = fixture.GetShape().ComputeSubmergedArea(normal, plane.offset, xf, centroid);
+				if (area > 0) addSubmersion(total, area, centroid.x, centroid.y);
+			}
+			applyFluidLoads(fluidBody21(body), total, this.surface.def, g.x, g.y);
+		}
+	}
+}
+
+/** FluidBody view of a 2.1a body. */
+function fluidBody21(body: b2Body): FluidBody {
+	return {
+		applyForce: (fx, fy, px, py) => body.ApplyForce(new b2Vec2(fx, fy), new b2Vec2(px, py)),
+		applyTorque: (t) => body.ApplyTorque(t),
+		pointVelocity: (px, py) => body.GetLinearVelocityFromWorldPoint(new b2Vec2(px, py)),
+		mass: () => body.GetMass(),
+		inertia: () => body.GetInertia(),
+		angularVelocity: () => body.GetAngularVelocity(),
+	};
+}
 
 export class Box2D21Backend implements PhysicsBackend<b2World, b2Body, b2Fixture, b2Joint> {
 	createWorld(def: WorldDef): b2World {
-		// IB3 superset: apply the restitution combine mode (b2Settings.useRestitution
-		// is a 2.1a global read by b2Contact when mixing restitution). 0 = RES_HIGHEST
+		// Apply the sandbox's restitution combine mode (b2Settings.restitutionMixMode is
+		// a global read by b2Contact when mixing restitution). 0 = RES_HIGHEST
 		// (== engine 0's fixed behaviour), so a default design is unaffected.
-		b2Settings21.useRestitution = def.restitutionType ?? 0;
+		b2Settings21.restitutionMixMode = def.restitutionType ?? 0;
 		// 2.1a b2World takes gravity + doSleep only — the world AABB bounds (used
 		// by 2.0's fixed broad-phase) are obsolete; the dynamic tree grows freely.
 		return new b2World(new b2Vec2(def.gravityX, def.gravityY), def.doSleep);
@@ -126,15 +174,14 @@ export class Box2D21Backend implements PhysicsBackend<b2World, b2Body, b2Fixture
 		if (shapeDef.userData != null) fd.userData = shapeDef.userData;
 
 		if (shapeDef.type === b2Shape20.e_circleShape) {
-			// IB3 CirclePart.as:47-70 — b2CircleShape(radius) + m_p = local offset.
+			// b2CircleShape(radius) + m_p = local offset.
 			const cd = shapeDef as b2CircleDef;
 			const circle = new b2CircleShape(cd.radius);
 			circle.m_p.Set(cd.localPosition.x, cd.localPosition.y);
 			fd.shape = circle;
 		} else {
-			// IB3 PolygonPart.as:33-64 — b2PolygonShape.SetAsVector(verts, count).
-			// The shared part code already re-based the verts against the body
-			// origin, exactly as IB3's param2!=null (shared-body) branch does.
+			// b2PolygonShape.SetAsVector(verts, count). The shared part code already
+			// re-based the verts against the body origin (welded/shared bodies).
 			const pd = shapeDef as b2PolygonDef;
 			const poly = new b2PolygonShape();
 			const verts: b2Vec2[] = [];
@@ -143,7 +190,7 @@ export class Box2D21Backend implements PhysicsBackend<b2World, b2Body, b2Fixture
 			fd.shape = poly;
 		}
 		// CreateFixture auto-computes mass when density>0 AND the body is dynamic
-		// (IB3 b2Body.as:183-207); setMass/setMassFromShapes finalize below.
+		// (b2Body.CreateFixture); setMass/setMassFromShapes finalize below.
 		const fixture = body.CreateFixture(fd)!;
 		// RENDER READ-PATH SEAM: mirror the fixture's userData onto its b2Shape.
 		// 2.1a stores userData on the fixture, but Draw.resolveShape unwraps a
@@ -162,8 +209,8 @@ export class Box2D21Backend implements PhysicsBackend<b2World, b2Body, b2Fixture
 
 	setMass(body: b2Body, massData: b2MassData): void {
 		// The 2.0 parts call setMass only to make a body STATIC (a fresh zero-mass
-		// b2MassData). 2.1a expresses that as a type change (IB3 AddToBody :219 ->
-		// SetType(static), which zeroes mass + velocity internally). A non-zero
+		// b2MassData). 2.1a expresses that as a type change (SetType(static),
+		// which zeroes mass + velocity internally). A non-zero
 		// mass (not used by the current parts) is applied as-is for completeness.
 		if (!massData.mass) {
 			body.SetType(b2Body.b2_staticBody);
@@ -181,7 +228,7 @@ export class Box2D21Backend implements PhysicsBackend<b2World, b2Body, b2Fixture
 	createJoint(world: b2World, jointDef: b2JointDef): b2Joint {
 		const type = jointDef.type;
 		if (type === b2Joint20.e_revoluteJoint) {
-			// IB3 RotatingJoint.as:78-133. The shared part code already called the
+			// The shared part code already called the
 			// 2.0 def's Initialize (localAnchor1/2 + referenceAngle via the bodies'
 			// GetLocalPoint/GetAngle, which the 2.1a bodies also expose) — copy the
 			// computed anchors straight across (2.0 "1/2" -> 2.1a "A/B").
@@ -202,9 +249,8 @@ export class Box2D21Backend implements PhysicsBackend<b2World, b2Body, b2Fixture
 			return world.CreateJoint(d);
 		}
 		if (type === b2Joint20.e_prismaticJoint) {
-			// IB3 SlidingJoint.as:187-324 sets bodyA/bodyB/localAnchorA/B/localAxisA
-			// directly (no Initialize); the shared part code's Initialize populated
-			// the same fields on the 2.0 def, so mirror them.
+			// The shared part code's Initialize populated the anchors/axis on the
+			// 2.0 def, so mirror them onto the 2.1a def (no second Initialize).
 			const s = jointDef as b2PrismaticJointDef;
 			const d = new b2PrismaticJointDef21();
 			d.bodyA = s.body1 as unknown as b2Body;
@@ -317,7 +363,7 @@ export class Box2D21Backend implements PhysicsBackend<b2World, b2Body, b2Fixture
 	}
 
 	shapeTestPoint(shape: b2Fixture, _body: b2Body, point: Vec2Like): boolean {
-		// b2Fixture.TestPoint reads its own body transform (b2Fixture.as:137-139).
+		// b2Fixture.TestPoint reads its own body transform.
 		return shape.TestPoint(new b2Vec2(point.x, point.y));
 	}
 
@@ -359,64 +405,19 @@ export class Box2D21Backend implements PhysicsBackend<b2World, b2Body, b2Fixture
 		installBox2D21Contacts(world, hooks);
 	}
 
-	// --- water / buoyancy: the NATIVE 2.1a controllers (src/Box2D21/Dynamics/
-	//     Controllers, ported in P1.5a), built to mirror IB3 WaterControl.Init
-	//     (Control/WaterControl.as :110-135). The 2.1a b2World.Solve steps every
-	//     registered controller at the top of the solve (src/Box2D21 b2World.ts
-	//     Solve :654-658), same as engine 0 — so the tide/wave forces run inside
-	//     the normal world.Step with no extra plumbing. The density is ALREADY
-	//     Util.DensityToBox2D-scaled on the def (same scale as engine 0), and the
-	//     tide/wave surface closures come from WaterSystem — this adapter only
-	//     news the concrete 2.1a controller. ---
+	// --- water / buoyancy (stepped inside world.Step by the controller hook) ---
 	createWaterController(world: b2World, def: WaterControllerDef): WaterController21 {
-		let controller: WaterController21;
-		if (def.type === WATER_TYPE_WAVE) {
-			// WaterControl.Init :123-133 (TYPE_WAVE).
-			const wave = new b2WaveController();
-			wave.useDensity = true;
-			wave.density = def.density;
-			wave.normal.Set(0, -1);
-			wave.offset = def.surfaceOffset;
-			wave.linearDrag = def.linearDrag;
-			wave.angularDrag = def.angularDrag;
-			// WaterControl.Init :132 — the fixed continuous generator.
-			wave.ContinuousWaves(0, 0, 1, 5, 0.1, 0, "sin");
-			controller = wave;
-		} else {
-			// WaterControl.Init :110-122 (TYPE_TIDE).
-			const tide = new b2TideController();
-			tide.useDensity = true;
-			tide.density = def.density;
-			tide.normal.Set(0, -1);
-			tide.offset = def.surfaceOffset;
-			tide.linearDrag = def.linearDrag;
-			tide.angularDrag = def.angularDrag;
-			// WaterControl.Init :119-120 — tideFunc/normalXFunc (closures from WaterSystem).
-			tide.tideFunc = def.tideFunc;
-			tide.normalXFunc = def.normalXFunc;
-			controller = tide;
-		}
-		// WaterControl.Init :135 — physics.world.AddController(m_water).
+		const controller = new WaterController21(def);
 		world.AddController(controller);
 		return controller;
 	}
 
 	addWaterBody(controller: WaterController21, body: b2Body): void {
-		// WaterControl.AddBody :164 — m_water.AddBody(part.GetBody()).
 		controller.AddBody(body);
 	}
 
 	waterSurface(controller: WaterController21): WaterSurfaceReadback {
-		const waves =
-			controller instanceof b2WaveController
-				? controller.waves.map((w) => ({
-						x: w.position.x,
-						amplitude: w.amplitude,
-						width: w.width,
-						fn: (w.waveFunc === Math.cos ? "cos" : "sin") as "sin" | "cos",
-					}))
-				: [];
-		return { offset: controller.offset, normalX: controller.normal.x, waves };
+		return controller.surface.readback();
 	}
 }
 

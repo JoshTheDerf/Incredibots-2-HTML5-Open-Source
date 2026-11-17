@@ -45,7 +45,7 @@ export class Circle extends ShapePart {
     circ.outline = this.outline;
     circ.terrain = this.terrain;
     circ.undragable = this.undragable;
-    this.CopyJaybitFieldsTo(circ);
+    this.CopyExtendedFieldsTo(circ);
     return circ;
   }
 
@@ -55,7 +55,7 @@ export class Circle extends ShapePart {
 
     var circ = new b2CircleDef();
     circ.radius = this.radius;
-    // Jaybit adjustable material (Circle.as:115-117): defaults 11/7 convert to
+    // Adjustable material: defaults 11/7 convert to
     // CE's hardcoded 0.4/0.3 exactly.
     circ.friction = Util.ConvertFrictionToBox2D(this.friction);
     circ.restitution = Util.ConvertRestitutionToBox2D(this.restitution);
@@ -66,7 +66,7 @@ export class Circle extends ShapePart {
     //CE FIX
     circ.density = (this.density + 5.0) / 10.0;
 
-    // Collision layers A-D -> category == mask bits (Circle.as:96-118).
+    // Collision layers A-D -> category == mask bits.
     var bits: number = this.GetCollisionBits();
     circ.filter.categoryBits = bits;
     circ.filter.maskBits = 0xffff & bits;
@@ -81,7 +81,7 @@ export class Circle extends ShapePart {
     } else {
       var bd = new b2BodyDef();
       bd.position.Set(this.centerX, this.centerY);
-      // IB3 fixedRotation locks body angle (IB3 ShapePart.MakeBody :238).
+      // fixedRotation locks body angle.
       bd.fixedRotation = this.fixedRotation;
       if (this.isEditable) {
         var hasJoints:boolean = false;
@@ -98,7 +98,7 @@ export class Circle extends ShapePart {
     }
     circ.userData = new Object();
     circ.userData.collide = this.collide;
-    // Per-shape water opt-out (IB3 ShapePart.Init sets fixture userData
+    // Per-shape water opt-out (ShapePart.Init sets fixture userData
     // isBuoyant from part.buoyant; read by the water controllers).
     circ.userData.isBuoyant = this.buoyant;
     circ.userData.editable = this.isEditable;
@@ -110,7 +110,7 @@ export class Circle extends ShapePart {
     circ.userData.undragable = this.undragable;
     circ.userData.isPiston = -1;
     circ.userData.isSandbox = this.isSandbox;
-    // Trigger snapshot (Jaybit Circle.as:168-182): the source shape's trigger
+    // Trigger snapshot: the source shape's trigger
     // config plus the parsed CSV token lists and the empty dispatch arrays the
     // play-start wiring pass (wireTriggers) fills.
     circ.userData.triggerName = this.triggerName;
@@ -130,7 +130,7 @@ export class Circle extends ShapePart {
     if (this.isStatic || bodyStatic) getPhysicsBackend().setMass(this.m_body, new b2MassData());
     else getPhysicsBackend().setMassFromShapes(this.m_body);
 
-    // Weld/lock fixed-joint partners (Jaybit Circle.as:192 CheckFixedJoints —
+    // Weld/lock fixed-joint partners (CheckFixedJoints —
     // replaces CE's inline merge loop; untriggered joints still body-merge).
     this.CheckFixedJoints(world);
   }

@@ -23,13 +23,7 @@ import { ControllerGameGlobals } from "../../Game/Globals/ControllerGameGlobals"
 import { Triangle } from "../../Parts/Triangle";
 import { Polygon } from "../../Parts/Polygon";
 import { selectedPolyPoint } from "../polygonEditState";
-import {
-	RestrictToSquares,
-	FifteenAngleIncrements,
-	MaxTriangle,
-	SnapToCommonTriangles,
-	SnapToGrid,
-} from "../snapping";
+import { clampTriangleApex, snapAngle15, snapTriangleApex, snapToGrid, squareDrag } from "../snapping";
 import { screenToWorld, worldToScreen, hitTestPart, partsInBox } from "../renderer/sceneRenderer";
 import type { ToolMode } from "../../core";
 import type { RendererStack } from "../renderer/rendererStack";
@@ -45,8 +39,8 @@ type ShapeKind = "circle" | "rect" | "triangle" | "bomb";
 // Map a shape kind to the Draw.DrawTempShape `creatingItem` code so the in-
 // progress preview uses the ORIGINAL renderer's look (fills, outline, default
 // colour). Values mirror ControllerGameGlobals.NEW_CIRCLE/NEW_RECT/NEW_TRIANGLE.
-// A bomb draws exactly like a circle (press = centre, drag = radius — IB3
-// GameControl.CreateBomb), so it reuses the circle preview.
+// A bomb draws exactly like a circle (press = centre, drag = radius), so it
+// reuses the circle preview.
 const shapeKindToCreatingItem: Record<ShapeKind, number> = {
 	circle: ControllerGameGlobals.NEW_CIRCLE,
 	rect: ControllerGameGlobals.NEW_RECT,
@@ -88,7 +82,7 @@ export function useCanvasPointer(deps: {
 		// delta accumulation); `rawTotal` is the total rotation since the grab (matches
 		// the legacy delta from initRotatingAngle); `appliedTotal` is how much we've
 		// already dispatched. Shift snaps rawTotal to 15° multiples RELATIVE TO THE GRAB
-		// (ControllerGame.as:7997-8002) and we dispatch the difference to the snapped
+		// and we dispatch the difference to the snapped
 		// target so the parts land on exact 15° offsets from where they started.
 		| { kind: "rotate"; pivot: { x: number; y: number }; lastAngle: number; rawTotal: number; appliedTotal: number }
 		// Resize the selection's ATTACHED CLUSTER about selectedParts[0]'s anchor.
@@ -141,8 +135,7 @@ export function useCanvasPointer(deps: {
 	// while `triangleBase` is set (the cursor moves with no button held down).
 	let pointerWorld: { x: number; y: number } | null = null;
 
-	// Polygon is a MULTI-CLICK gesture (new IB2/Jaybit editor tool — IB3 v0.00.33b
-	// has no interactive polygon draw, polygons only arrive via import/copy). Each
+	// Polygon is a MULTI-CLICK gesture. Each
 	// click appends a grid-snapped vertex here (kept convex + within
 	// [3, Polygon.MAX_VERTICES] + minimum side length as we go); the ring closes by
 	// clicking near the first vertex, double-clicking, or pressing Enter, and
@@ -291,17 +284,16 @@ export function useCanvasPointer(deps: {
 
 	/**
 	 * Grid-snap a world-space gesture point when grid snapping is active (grid
-	 * shown + "Snap to Grid" pref on — IB3 keyed its snapToGrid flag
-	 * (GameControl.as:269) to the grid the same way, and the grid itself only
-	 * exists in the editor). Applied at the same FINAL-geometry funnel as the
-	 * Shift-modifier helpers: shape create anchors/cursors and part drags, before
-	 * GameCore.dispatch. Joint/thruster placement is NOT grid-snapped — IB3 never
-	 * grid-snapped those (they use snap-to-center, handled in the core).
+	 * shown + "Snap to Grid" pref on; the grid itself only exists in the editor).
+	 * Applied at the same FINAL-geometry funnel as the Shift-modifier helpers:
+	 * shape create anchors/cursors and part drags, before GameCore.dispatch.
+	 * Joint/thruster placement is NOT grid-snapped (they use snap-to-center,
+	 * handled in the core).
 	 */
 	function snapGesturePoint(p: { x: number; y: number }): { x: number; y: number } {
 		if (!uiPrefs.gridEnabled.value || !uiPrefs.gridSnap.value) return p;
 		const spacing = uiPrefs.gridSpacing.value;
-		return { x: SnapToGrid(p.x, spacing), y: SnapToGrid(p.y, spacing) };
+		return { x: snapToGrid(p.x, spacing), y: snapToGrid(p.y, spacing) };
 	}
 
 	/**
@@ -353,6 +345,24 @@ export function useCanvasPointer(deps: {
 		// With more than 2 pointers we're already pinching — ignore extras.
 		if (activePointers.size !== 1 || pinch) return;
 
+		// MIDDLE- (button 1) or RIGHT-button (button 2) drag PANS the editor view
+		// with ANY active tool — the conventional desktop "drag to navigate" the
+		// original offered via a plain left-drag on empty space. The port reserves
+		// left-drag-on-empty for the marquee (touch has no Shift key to tell the two
+		// apart), so world-panning lives on the non-left mouse buttons here, plus the
+		// dedicated "pan" tool. Editing-phase only: while the sim runs the camera
+		// follows the robot and only the left button grabs a body (below), so a
+		// non-left drag there is simply ignored. preventDefault suppresses the
+		// middle-click autoscroll / native selection; the contextmenu is cancelled on
+		// the container (GameCanvas) so the right-drag doesn't pop the browser menu.
+		if (event.button === 1 || event.button === 2) {
+			event.preventDefault();
+			if (game.sim.phase === "editing") {
+				gesture = { kind: "pan", lastScreen: { x: s.x, y: s.y } };
+			}
+			return;
+		}
+
 		const camera = game.camera;
 		const world = screenToWorld(s.x, s.y, camera, s.w, s.h);
 
@@ -394,8 +404,12 @@ export function useCanvasPointer(deps: {
 		// but the player can drag their robot around. The core no-ops the grab if the
 		// cursor misses a draggable body. Pointer-move retargets, pointer-up releases.
 		if (game.sim.phase === "running") {
-			game.dispatch({ type: "mouseJointStart", worldX: world.x, worldY: world.y });
-			mouseJointActive = true;
+			// Only the LEFT button grabs a body with a mouse-joint (the legacy play-mode
+			// drag); middle/right already returned above (reserved for view navigation).
+			if (event.button === 0) {
+				game.dispatch({ type: "mouseJointStart", worldX: world.x, worldY: world.y });
+				mouseJointActive = true;
+			}
 			return;
 		}
 		// Editing gestures are disabled while paused (matches ControllerGame's
@@ -440,9 +454,9 @@ export function useCanvasPointer(deps: {
 		// limits and no-ops the create if the point makes a degenerate triangle.
 		if (tool === "newTriangle" && triangleBase) {
 			const { v1, v2 } = triangleBase;
-			// Resolve the apex: MaxTriangle clamp (always) + Shift snapping. The core
+			// Resolve the apex: legality clamp (always) + Shift snapping. The core
 			// still validates side/angle limits and no-ops a degenerate triangle, but
-			// MaxTriangle guarantees the clamped apex is legal.
+			// the clamp keeps the apex legal whenever possible.
 			const apex = resolveTriangleApex(v1, v2, world);
 			game.dispatch({
 				type: "createShape",
@@ -480,7 +494,7 @@ export function useCanvasPointer(deps: {
 		// NEW_CIRCLE/NEW_RECT/NEW_TRIANGLE press-drag-release (mouseClick :2190-2380).
 		// For a triangle this first press-drag-release fixes the BASE edge only.
 		if (shapeKind) {
-			// Grid snapping (IB3 grid port): anchor the create gesture on the nearest
+			// Grid snapping: anchor the create gesture on the nearest
 			// grid intersection when the grid + snap prefs are on.
 			const anchor = snapGesturePoint({ x: world.x, y: world.y });
 			gesture = {
@@ -537,7 +551,7 @@ export function useCanvasPointer(deps: {
 				let ex = world.x;
 				let ey = world.y;
 				if (event.shiftKey && axisStart) {
-					[ex, ey] = FifteenAngleIncrements(world.x, world.y, axisStart.x, axisStart.y);
+					[ex, ey] = snapAngle15(world.x, world.y, axisStart.x, axisStart.y);
 				}
 				game.dispatch({ type: "finishPrismaticJoint", x: ex, y: ey, bypassSnap: event.shiftKey });
 				stack.overlay?.clear();
@@ -650,18 +664,23 @@ export function useCanvasPointer(deps: {
 		}
 
 		// Pointer-down on empty space while the SELECT tool is active
-		// (ControllerGame.ts:1466-1486). The legacy editor split on the shift key:
-		// SHIFT held → BOX_SELECTING marquee (:1466-1469); no modifier → PAN by
-		// dragging (:1471-1476). We DEVIATE deliberately: with the Select tool active
-		// the marquee TAKES PRECEDENCE and an empty-space drag ALWAYS draws it,
-		// suppressing pan. This is what makes box multi-select work on touch, where
-		// there is no shift key to hold; panning now lives in the deselected "pan"
-		// tool (handled above — toggle Select off to pan). The current selection is
-		// still cleared first, matching the legacy empty-down (:1479); a modifier no
-		// longer changes the gesture (marquee commit replaces the selection either
-		// way).
+		// (ControllerGame.ts:1466-1481). Faithful to the legacy split on the Shift
+		// key: SHIFT held → BOX_SELECTING marquee (:1467-1469, handled by the shift-
+		// marquee branch above which already returned); no modifier → PAN by dragging
+		// the world (:1471-1476). Either way the legacy clears the selection on the
+		// empty-space down (`selectedParts = new Array()`, :1479) — a bare click thus
+		// deselects, a drag pans.
+		//
+		// EXCEPTION for TOUCH: a finger has no Shift key to reach the marquee, so a
+		// plain single-touch drag keeps drawing the box-select on mobile (two-finger
+		// drag pans — handled upstream). Mouse/pen get the desktop behaviour restored:
+		// plain drag pans, Shift+drag box-selects.
 		game.dispatch({ type: "clearSelection" });
-		gesture = { kind: "marquee", origin: { x: world.x, y: world.y }, current: { x: world.x, y: world.y } };
+		if (event.pointerType === "touch") {
+			gesture = { kind: "marquee", origin: { x: world.x, y: world.y }, current: { x: world.x, y: world.y } };
+		} else {
+			gesture = { kind: "pan", lastScreen: { x: s.x, y: s.y } };
+		}
 	}
 
 	function onPointerMove(event: PointerEvent): void {
@@ -746,7 +765,7 @@ export function useCanvasPointer(deps: {
 			const start = game.jointGesture.axisStart;
 			let end = world;
 			if (event.shiftKey) {
-				const [sx, sy] = FifteenAngleIncrements(world.x, world.y, start.x, start.y);
+				const [sx, sy] = snapAngle15(world.x, world.y, start.x, start.y);
 				end = { x: sx, y: sy };
 			}
 			drawPrismaticAxisPreview(start, end);
@@ -793,8 +812,7 @@ export function useCanvasPointer(deps: {
 		if (gesture.kind === "rotate") {
 			// Accumulate the UNWRAPPED total rotation since the grab, then (with Shift)
 			// snap that total to 15° multiples relative to the grab and dispatch only the
-			// difference to the snapped target. Matches ControllerGame.as:7997-8002 where
-			// the snap is round((angle - initRotatingAngle) / 15°) * 15° + initRotatingAngle.
+			// difference to the snapped target: round(total / 15°) * 15° from the grab angle.
 			const angle = Math.atan2(s.y - gesture.pivot.y, s.x - gesture.pivot.x);
 			let d = angle - gesture.lastAngle;
 			while (d > Math.PI) d -= 2 * Math.PI;
@@ -1267,7 +1285,7 @@ export function useCanvasPointer(deps: {
 		if (!draw) return;
 
 		// Triangle, second step: base committed, apex tracks the cursor. Resolve the
-		// apex with the same MaxTriangle/Shift-snapping the finalize uses so the preview
+		// apex with the same apex clamp/Shift-snapping the finalize uses so the preview
 		// shows exactly the triangle that will be created.
 		if (triangleBase && pointerWorld) {
 			const { v1, v2 } = triangleBase;
@@ -1342,39 +1360,38 @@ export function useCanvasPointer(deps: {
 
 	/**
 	 * Resolve the live cursor point for a circle/rect/triangle-BASE create gesture,
-	 * applying the held modifiers (Jaybit ControllerGame.as:10392 rect square /
-	 * :10463 triangle base 15°). Circle is unaffected. Used by both the finalize
+	 * applying the held modifiers. Circle is unaffected. Used by both the finalize
 	 * dispatch and the preview so they always match.
-	 *   - rect + Shift → Util.RestrictToSquares on the (dx,dy) from the anchor.
-	 *   - triangle base + Shift → Util.FifteenAngleIncrements about the anchor.
+	 *   - rect + Shift → squareDrag on the (dx,dy) from the anchor.
+	 *   - triangle base + Shift → snapAngle15 about the anchor.
 	 */
 	function resolveCreateCurrent(
 		shape: ShapeKind,
 		start: { x: number; y: number },
 		current: { x: number; y: number },
 	): { x: number; y: number } {
-		// Grid snapping first (IB3 grid port): quantize the raw cursor to the grid,
+		// Grid snapping first: quantize the raw cursor to the grid,
 		// then let the explicit Shift modifiers act on the snapped point — the
 		// square restriction preserves grid alignment (grid-multiple deltas stay
 		// grid multiples); the 15° base snap intentionally wins over the grid.
 		current = snapGesturePoint(current);
 		if (!mods.shift) return current;
 		if (shape === "rect") {
-			const [dx, dy] = RestrictToSquares(current.x - start.x, current.y - start.y);
+			const [dx, dy] = squareDrag(current.x - start.x, current.y - start.y);
 			return { x: start.x + dx, y: start.y + dy };
 		}
 		if (shape === "triangle") {
-			const [x, y] = FifteenAngleIncrements(current.x, current.y, start.x, start.y);
+			const [x, y] = snapAngle15(current.x, current.y, start.x, start.y);
 			return { x, y };
 		}
 		return current;
 	}
 
 	/**
-	 * Resolve a triangle APEX from the raw cursor point (Jaybit ControllerGame.as:
-	 * 10496-10500). MaxTriangle clamp is ALWAYS applied (3rd click lands the largest
-	 * legal triangle in the cursor direction instead of being rejected). With Shift,
-	 * SnapToCommonTriangles overrides it: perpendicular-constrained right/isosceles
+	 * Resolve a triangle APEX from the raw cursor point. clampTriangleApex is
+	 * ALWAYS applied (3rd click lands the largest legal triangle in the cursor
+	 * direction instead of being rejected). With Shift, snapTriangleApex overrides
+	 * it: perpendicular-constrained right/isosceles
 	 * (+0.5-unit common-height snap when the "Triangle Snapping" pref is on), or
 	 * equilateral with Shift+Ctrl. Uses the committed base (v1,v2) and RAW mouse.
 	 */
@@ -1383,36 +1400,24 @@ export function useCanvasPointer(deps: {
 		v2: { x: number; y: number },
 		mouse: { x: number; y: number },
 	): { x: number; y: number } {
-		// Grid snapping (IB3 grid port): quantize the raw cursor before the
-		// legality clamp/modifier snaps, so an in-range apex lands on the grid while
-		// MaxTriangle/SnapToCommonTriangles keep the final say on legal geometry.
+		// Grid snapping: quantize the raw cursor before the legality clamp/modifier
+		// snaps, so an in-range apex lands on the grid while the clamp/snap keep the
+		// final say on legal geometry.
 		mouse = snapGesturePoint(mouse);
-		let [ax, ay] = MaxTriangle(
-			mouse.x,
-			mouse.y,
-			v1.x,
-			v1.y,
-			v2.x,
-			v2.y,
-			Triangle.MAX_SIDE_LENGTH,
-			Triangle.MIN_SIDE_LENGTH,
-			Triangle.MIN_TRIANGLE_ANGLE,
-		);
+		const limits = {
+			maxSide: Triangle.MAX_SIDE_LENGTH,
+			minSide: Triangle.MIN_SIDE_LENGTH,
+			minAngle: Triangle.MIN_TRIANGLE_ANGLE,
+		};
+		const base1: [number, number] = [v1.x, v1.y];
+		const base2: [number, number] = [v2.x, v2.y];
+		let [ax, ay] = clampTriangleApex([mouse.x, mouse.y], base1, base2, limits);
 		if (mods.shift) {
-			[ax, ay] = SnapToCommonTriangles(
-				mouse.x,
-				mouse.y,
-				v1.x,
-				v1.y,
-				v2.x,
-				v2.y,
-				game.camera.scale, // physScale — unused inside, kept for signature fidelity.
-				mods.ctrl, // Shift+Ctrl → equilateral.
-				uiPrefs.triangleSnapping.value, // gates the common-triangle height snaps.
-				Triangle.MAX_SIDE_LENGTH,
-				Triangle.MIN_SIDE_LENGTH,
-				Triangle.MIN_TRIANGLE_ANGLE,
-			);
+			[ax, ay] = snapTriangleApex([mouse.x, mouse.y], base1, base2, {
+				...limits,
+				equilateral: mods.ctrl, // Shift+Ctrl → equilateral.
+				snapCommonHeights: uiPrefs.triangleSnapping.value,
+			});
 		}
 		return { x: ax, y: ay };
 	}
@@ -1444,7 +1449,7 @@ export function useCanvasPointer(deps: {
 		// At the vertex cap only the close action (handled above) is possible.
 		if (n >= Polygon.MAX_TOOL_VERTICES) return -1;
 		// Minimum side length: ignore a vertex too close to the previous one
-		// (accidental double placement / noise) — PolygonPart.SIDE_MIN_LENGTH.
+		// (accidental double placement / noise) — Polygon.MIN_SIDE_LENGTH.
 		if (n > 0) {
 			const prev = polygonPoints[n - 1];
 			if (Math.hypot(snapped.x - prev.x, snapped.y - prev.y) < Polygon.MIN_SIDE_LENGTH) return -1;

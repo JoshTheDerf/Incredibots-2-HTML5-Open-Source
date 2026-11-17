@@ -12,12 +12,12 @@ export class JointPart extends Part {
   public anchorX: number;
   public anchorY: number;
   /**
-   * Comma-separated trigger names this joint LISTENS to (Jaybit
-   * JointPart.as:15-27; persisted).
+   * Comma-separated trigger names this joint LISTENS to
+   * (persisted).
    */
   public triggerList: string = "";
   /**
-   * Runtime trigger-contact counters (Jaybit JointPart.as:15-27; NOT
+   * Runtime trigger-contact counters (NOT
    * persisted): triggerTouches counts the slot's "forward" action contacts
    * (ROTATECW / EXPAND), triggerTouches_2 the opposing ones (ROTATECCW /
    * CONTRACT). Reset per play in each subclass's Init.
@@ -69,14 +69,14 @@ export class JointPart extends Part {
 
   /**
    * Recompute the joint's trigger-driven motor flags from the touch counters
-   * (Jaybit JointPart.as:72 — base is a no-op; Revolute/Prismatic override).
+   * (Revolute/Prismatic override).
    */
   public DetermineTriggered(): void {
     // do nothing (overridden)
   }
 
   /**
-   * Apply a trigger action to this joint (Jaybit JointPart.as:99 — base
+   * Apply a trigger action to this joint (the base class ignores it and
    * returns false). Returns true only when the part was DESTROYed, telling
    * ProcessTriggers to unregister the dispatch entry.
    */
@@ -85,7 +85,7 @@ export class JointPart extends Part {
   }
 
   /**
-   * Destroy the live b2 joint (Jaybit JointPart.DestroyJointPart). The part
+   * Destroy the live b2 joint (JointPart.DestroyJointPart). The part
    * itself remains (for reset); only the physics constraint is removed.
    * Returns true if a joint was actually destroyed.
    */

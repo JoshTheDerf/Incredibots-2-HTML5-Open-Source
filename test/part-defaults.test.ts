@@ -27,10 +27,10 @@ import {
 // partDefaults.ts:12-18 — these MUST stay in sync with the legacy
 // ControllerGameGlobals defaultR/G/B/O + min/maxDensity.
 describe("partDefaults constants (partDefaults.ts:12-24)", () => {
-	it("default colour is 253/66/42/255", () => {
-		expect(DEFAULT_R).toBe(253);
-		expect(DEFAULT_G).toBe(66);
-		expect(DEFAULT_B).toBe(42);
+	it("default colour is Botsmith amber 245/164/58/255", () => {
+		expect(DEFAULT_R).toBe(245);
+		expect(DEFAULT_G).toBe(164);
+		expect(DEFAULT_B).toBe(58);
 		expect(DEFAULT_O).toBe(255);
 	});
 	it("density range is 1..40 (max widened from 30 to accommodate IB3's density range)", () => {
@@ -47,9 +47,9 @@ function expectLegacyShapeDefaults(p: any, kind: string) {
 	expect(p.type).toBe(kind);
 	expect(p.density).toBe(15);
 	expect(p.angle).toBe(0);
-	expect(p.red).toBe(253);
-	expect(p.green).toBe(66);
-	expect(p.blue).toBe(42);
+	expect(p.red).toBe(245);
+	expect(p.green).toBe(164);
+	expect(p.blue).toBe(58);
 	expect(p.opacity).toBe(255);
 	expect(p.outline).toBe(true);
 	expect(p.terrain).toBe(false);
@@ -155,9 +155,9 @@ describe("Joint & Thruster constructor defaults", () => {
 		expect(j.pistonSpeed).toBe(15);
 		expect(j.isStiff).toBe(false);
 		expect(j.autoOscillate).toBe(false);
-		expect(j.red).toBe(253);
-		expect(j.green).toBe(66);
-		expect(j.blue).toBe(42);
+		expect(j.red).toBe(245);
+		expect(j.green).toBe(164);
+		expect(j.blue).toBe(58);
 		expect(j.opacity).toBe(255);
 		expect(j.outline).toBe(true);
 		expect(j.collide).toBe(true);

@@ -18,12 +18,14 @@ import { frameTextures } from "../assets";
 import { soundService } from "../sound";
 import { useIsMobile } from "../useIsMobile";
 import { useUiPrefs } from "../uiPrefs";
+import { rsUser, rsMode, signIn, signOut } from "../ringstack";
 import type { DropdownMenuItem } from "@nuxt/ui";
 
 const logoSrc = frameTextures.logo;
 
 const game = useGameStore();
-// UI-local view prefs (Jaybit "Highlight Parts for Joint" / "Triangle Snapping"
+
+// UI-local view prefs ("Highlight Parts for Joint" / "Triangle Snapping" / grid
 // View-menu toggles). These are presentation/gesture flags, not core state.
 const uiPrefs = useUiPrefs();
 
@@ -41,6 +43,12 @@ export type PanelKey =
 	| "importReplay"
 	| "exportReplay"
 	| "exportChallenge"
+	| "cloudRobot"
+	| "cloudReplay"
+	| "cloudChallenge"
+	| "shop"
+	| "community"
+	| "credits"
 	| "sandboxSettings"
 	| "waterSettings"
 	| "conditions"
@@ -83,15 +91,41 @@ const fileMenu = computed<DropdownMenuItem[][]>(() => [
 	[
 		{ label: "Save...", icon: "i-lucide-share", onSelect: () => open("export") },
 		{ label: "Load Robot...", icon: "i-lucide-clipboard-paste", onSelect: () => open("import") },
-		// Jaybit "Import And Insert" (DropDownMenu.as:828) — append a loaded robot's
+		// The player's robots saved to RingStack (CloudPanel).
+		{ label: "My Robots...", icon: "i-lucide-cloud", onSelect: () => open("cloudRobot") },
+		// "Import And Insert" — append a loaded robot's
 		// parts to the current robot instead of replacing (importRobotInsert).
 		{ label: "Import And Insert...", icon: "i-lucide-file-input", onSelect: () => open("importInsert") },
 	],
 	// Replay transport (legacy BuildFileMenu Load Replay / Import Replay). Load
 	// Replay opens ImportPanel in replay mode; importReplay decodes + plays back.
-	[{ label: "Load Replay...", icon: "i-lucide-clapperboard", onSelect: () => open("importReplay") }],
-	// Jaybit Convert window (code <-> file conversion; serialization-compat §4).
+	// The player's replays saved to RingStack alongside the file import.
+	[
+		{ label: "Load Replay...", icon: "i-lucide-clapperboard", onSelect: () => open("importReplay") },
+		{ label: "My Replays...", icon: "i-lucide-cloud", onSelect: () => open("cloudReplay") },
+	],
+	// The player's challenges saved to RingStack.
+	[{ label: "My Challenges...", icon: "i-lucide-cloud", onSelect: () => open("cloudChallenge") }],
+	// Convert window (export code <-> file conversion).
 	[{ label: "Convert...", icon: "i-lucide-repeat", onSelect: () => open("convert") }],
+	// RingStack account (one login across RingStack games). Hidden when the
+	// portal is unreachable.
+	...(rsMode.value === "offline" || rsMode.value === "connecting"
+		? []
+		: [
+				[
+					{
+						label: rsUser.value ? `Sign Out (${rsUser.value.displayName})` : "Sign In to RingStack...",
+						icon: rsUser.value ? "i-lucide-log-out" : "i-lucide-log-in",
+						onSelect: () => {
+							if (rsUser.value) void signOut();
+							else signIn().catch((err) => console.warn("[MenuBar] sign-in failed:", err));
+						},
+					},
+					{ label: "Community Gallery...", icon: "i-lucide-users", onSelect: () => open("community") },
+					{ label: "Cosmetics Shop...", icon: "i-lucide-sparkles", onSelect: () => open("shop") },
+				],
+			]),
 	[
 		{
 			label: soundService.enabled ? "Disable Sound" : "Enable Sound",
@@ -106,7 +140,7 @@ const fileMenu = computed<DropdownMenuItem[][]>(() => [
 // Cut / Copy / Paste / Delete / Move to Front / Move to Back).
 const editMenu: DropdownMenuItem[][] = [
 	[{ label: "Change Settings...", icon: "i-lucide-sliders-horizontal", onSelect: () => open("sandboxSettings") }],
-	// IB3 water settings (Gui/WaterWindow.as) — sandbox water/buoyancy config.
+	// Sandbox water/buoyancy settings.
 	[{ label: "Water...", icon: "i-lucide-waves", onSelect: () => open("waterSettings") }],
 	[{ label: "Clear All", icon: "i-lucide-eraser", onSelect: () => game.dispatch({ type: "clearAll" }) }],
 	[
@@ -170,13 +204,9 @@ const viewMenu = computed<DropdownMenuItem[][]>(() => {
 			{ label: "Show Colors", icon: check(e.showColours), onSelect: () => game.dispatch({ type: "toggleShowColours" }) },
 			{ label: "Show Outlines", icon: check(e.showOutlines), onSelect: () => game.dispatch({ type: "toggleShowOutlines" }) },
 		],
-		// IB3 grid (Control/Graphics/GridControl.as port). UI-local prefs like the
-		// Jaybit toggles below. "Show Grid" mirrors IB3's GRID button
-		// (GameControl.as gridButton :4235-4241, hidden by default per
-		// SandboxControl.as:69); "Snap to Grid" is IB3's snapToGrid flag
-		// (GameControl.as:269, default true); spacing presets around IB3's fixed
-		// spacing of 2 (GridControl.as:46-47 — IB3 shipped no spacing UI). IB3 had
-		// no grid keyboard shortcut (GameControl.keyPress :752-816).
+		// Editor grid. UI-local prefs like the toggles below: "Show Grid" (hidden
+		// by default), "Snap to Grid" (default on) and spacing presets around the
+		// default spacing of 2. No keyboard shortcut.
 		[
 			{
 				label: "Show Grid",
@@ -198,7 +228,7 @@ const viewMenu = computed<DropdownMenuItem[][]>(() => {
 				})),
 			},
 		],
-		// Jaybit View-menu additions (DropDownMenu.as:420/423). UI-local prefs, not
+		// More View-menu toggles. UI-local prefs, not
 		// core state — highlightForJointBox / triangleSnappingBox.
 		[
 			{
@@ -233,11 +263,13 @@ const shareMenu: DropdownMenuItem[][] = [
 	],
 ];
 
-// Help menu — legacy BuildHelpMenu (Incredibots Help / Forums).
+// Help menu — the original Help / Forums links pointed at sites that no longer
+// exist; Botsmith's help lives on its RingStack page.
+const RINGSTACK_PAGE = "https://ringstack.co/games/botsmith";
 const helpMenu: DropdownMenuItem[][] = [
 	[
-		{ label: "Incredibots Help", icon: "i-lucide-life-buoy" },
-		{ label: "Forums", icon: "i-lucide-message-circle" },
+		{ label: "Botsmith Help", icon: "i-lucide-life-buoy", onSelect: () => window.open(RINGSTACK_PAGE, "_blank", "noopener") },
+		{ label: "Credits", icon: "i-lucide-info", onSelect: () => open("credits") },
 	],
 ];
 
@@ -289,11 +321,11 @@ const extrasMenu = computed<DropdownMenuItem[][]>(() => {
 	return groups;
 });
 
-// About menu — legacy BuildAboutMenu (Credits / GrubbyGames.com), pinned right.
+// About menu, pinned right: credits/attribution and the RingStack page.
 const aboutMenu: DropdownMenuItem[][] = [
 	[
-		{ label: "Credits", icon: "i-lucide-info" },
-		{ label: "GrubbyGames.com", icon: "i-lucide-external-link" },
+		{ label: "Credits", icon: "i-lucide-info", onSelect: () => open("credits") },
+		{ label: "Botsmith on RingStack", icon: "i-lucide-external-link", onSelect: () => window.open(RINGSTACK_PAGE, "_blank", "noopener") },
 	],
 ];
 
@@ -317,7 +349,7 @@ const mobileMenu = computed<DropdownMenuItem[][]>(() => [
 
 <template>
 	<div class="menu-bar">
-		<img :src="logoSrc" alt="Incredibots 2" class="logo" />
+		<img :src="logoSrc" alt="Botsmith" class="logo" />
 
 		<!-- Mobile: one compact ⋯ button opening the grouped menu. -->
 		<template v-if="isMobile">
@@ -386,10 +418,10 @@ const mobileMenu = computed<DropdownMenuItem[][]>(() => [
 }
 
 .logo {
-	height: 18px;
+	height: 20px;
 	width: auto;
 	margin-right: 14px;
-	image-rendering: auto;
+	flex: none;
 }
 
 .menu-items {

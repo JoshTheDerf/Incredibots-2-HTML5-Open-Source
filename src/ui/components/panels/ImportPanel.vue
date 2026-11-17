@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Load / Import window — a port of Gui/ImportWindow.ts (paste an exported CODE
-// and Import) extended with Jaybit's "Load from File" (.ibro/.ibre/.ibch) path
+// and Import) extended with a "Load from File" (.ibro/.ibre/.ibch) path
 // and the "Import And Insert" variant (robot only).
 //
 // Paste path: the pasted string is decoded by GameCore (via the store), branching
@@ -27,7 +27,7 @@ const props = withDefaults(defineProps<{ importType?: ImportType; insert?: boole
 	insert: false,
 });
 
-const emit = defineEmits<{ close: []; imported: [] }>();
+const emit = defineEmits<{ close: []; imported: []; loadCloud: [] }>();
 
 const game = useGameStore();
 const linkText = ref("");
@@ -142,6 +142,7 @@ function cancel(): void {
 		<div class="actions">
 			<IbButton family="orange" label="Import" class="action-btn" @click="doImport" />
 			<IbButton family="orange" label="Load from File" class="action-btn wide" @click="pickFile" />
+			<IbButton family="blue" label="My Saves" class="action-btn wide" @click="emit('loadCloud')" />
 			<IbButton family="purple" label="Cancel" class="action-btn" @click="cancel" />
 		</div>
 	</div>
@@ -210,10 +211,10 @@ function cancel(): void {
 }
 
 .action-btn {
-	width: 110px;
+	min-width: 110px;
 }
 
 .action-btn.wide {
-	width: 140px;
+	min-width: 140px;
 }
 </style>

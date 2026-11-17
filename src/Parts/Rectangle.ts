@@ -107,7 +107,7 @@ export class Rectangle extends ShapePart {
     rect.outline = this.outline;
     rect.terrain = this.terrain;
     rect.undragable = this.undragable;
-    this.CopyJaybitFieldsTo(rect);
+    this.CopyExtendedFieldsTo(rect);
     return rect;
   }
 
@@ -116,7 +116,7 @@ export class Rectangle extends ShapePart {
     super.Init(world);
 
     var sd = new b2PolygonDef();
-    // Jaybit adjustable material (Rectangle.as:123-124): defaults 11/7 convert
+    // Adjustable material: defaults 11/7 convert
     // to CE's hardcoded 0.4/0.3 exactly.
     sd.friction = Util.ConvertFrictionToBox2D(this.friction);
     sd.restitution = Util.ConvertRestitutionToBox2D(this.restitution);
@@ -152,7 +152,7 @@ export class Rectangle extends ShapePart {
       }
       var bd = new b2BodyDef();
       bd.position.Set(this.centerX, this.centerY);
-      // IB3 fixedRotation locks body angle (IB3 ShapePart.MakeBody :238).
+      // fixedRotation locks body angle.
       bd.fixedRotation = this.fixedRotation;
       if (this.isEditable) {
         var hasJoints:boolean = false;
@@ -169,7 +169,7 @@ export class Rectangle extends ShapePart {
     }
     sd.userData = new Object();
     sd.userData.collide = this.collide;
-    // Per-shape water opt-out (IB3 ShapePart.Init fixture userData isBuoyant).
+    // Per-shape water opt-out (ShapePart.Init fixture userData isBuoyant).
     sd.userData.isBuoyant = this.buoyant;
     sd.userData.editable = (this.isEditable || this.isTank);
     sd.userData.red = this.red;
@@ -180,7 +180,7 @@ export class Rectangle extends ShapePart {
     sd.userData.undragable = this.undragable;
     sd.userData.isPiston = -1;
     sd.userData.isSandbox = this.isSandbox;
-    // Trigger snapshot (Jaybit Rectangle.as, same block as Circle.as:168-182).
+    // Trigger snapshot.
     sd.userData.triggerName = this.triggerName;
     sd.userData.triggerName_2 = this.triggerName_2;
     sd.userData.triggerList = this.triggerName.replace(/ /g, "").split(",");
@@ -198,8 +198,7 @@ export class Rectangle extends ShapePart {
     if (this.isStatic || bodyStatic) getPhysicsBackend().setMass(this.m_body, new b2MassData());
     else getPhysicsBackend().setMassFromShapes(this.m_body);
 
-    // Weld/lock fixed-joint partners (Jaybit Rectangle.as:215 CheckFixedJoints
-    // — replaces CE's inline merge loop; untriggered joints still body-merge).
+    // Weld/lock fixed-joint partners (CheckFixedJoints —// — replaces CE's inline merge loop; untriggered joints still body-merge).
     this.CheckFixedJoints(world);
   }
 

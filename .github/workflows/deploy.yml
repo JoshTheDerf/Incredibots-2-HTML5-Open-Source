@@ -1,7 +1,7 @@
 name: Deploy to GitHub Pages
 
-# Builds the Vite site (Vue app at the root, the original Pixi build at /legacy/)
-# and publishes dist/ to GitHub Pages.
+# Builds the Botsmith Vite site (the Vue app, single entry) and publishes dist/
+# to GitHub Pages.
 #
 # ONE-TIME SETUP: in the repo Settings -> Pages, set "Build and deployment" ->
 # "Source" to "GitHub Actions" for this workflow's deploy step to publish.
@@ -32,8 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       # Vite build uses a RELATIVE base, so the output works at the project-page
-      # subpath without knowing the repo name. Produces dist/index.html (Vue) +
-      # dist/legacy/index.html (legacy Pixi).
+      # subpath without knowing the repo name. Produces dist/index.html + assets.
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

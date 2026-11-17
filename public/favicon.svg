@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 136" width="128" height="136">
+<title>Botsmith</title>
+<g transform="translate(0 2) scale(1)">
+  <defs>
+    <linearGradient id="fmGear" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc65a"/><stop offset="1" stop-color="#e8862a"/></linearGradient>
+    <linearGradient id="fmFace" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dcd6f0"/></linearGradient>
+  </defs>
+  <path d="M50.9 22.9L54.2 10.8L73.8 10.8L77.1 22.9L79.9 23.8L89.7 16L105.5 27.5L101.1 39.2L102.9 41.6L115.3 41L121.4 59.6L111 66.5L111 69.5L121.4 76.4L115.3 95L102.9 94.4L101.1 96.8L105.5 108.5L89.7 120L79.9 112.2L77.1 113.1L73.8 125.2L54.2 125.2L50.9 113.1L48.1 112.2L38.3 120L22.5 108.5L26.9 96.8L25.1 94.4L12.7 95L6.6 76.4L17 69.5L17 66.5L6.6 59.6L12.7 41L25.1 41.6L26.9 39.2L22.5 27.5L38.3 16L48.1 23.8Z" fill="#231a3a" transform="translate(0 4)"/>
+  <path d="M50.9 22.9L54.2 10.8L73.8 10.8L77.1 22.9L79.9 23.8L89.7 16L105.5 27.5L101.1 39.2L102.9 41.6L115.3 41L121.4 59.6L111 66.5L111 69.5L121.4 76.4L115.3 95L102.9 94.4L101.1 96.8L105.5 108.5L89.7 120L79.9 112.2L77.1 113.1L73.8 125.2L54.2 125.2L50.9 113.1L48.1 112.2L38.3 120L22.5 108.5L26.9 96.8L25.1 94.4L12.7 95L6.6 76.4L17 69.5L17 66.5L6.6 59.6L12.7 41L25.1 41.6L26.9 39.2L22.5 27.5L38.3 16L48.1 23.8Z" fill="url(#fmGear)" stroke="#231a3a" stroke-width="6" stroke-linejoin="round"/>
+  <circle cx="64" cy="68" r="35" fill="#5b47a8" stroke="#231a3a" stroke-width="5"/>
+  <line x1="64" y1="40" x2="64" y2="20" stroke="#231a3a" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="64" cy="17" r="8" fill="#ff6b5a" stroke="#231a3a" stroke-width="5"/>
+  <rect x="38" y="44" width="52" height="42" rx="11" fill="url(#fmFace)" stroke="#231a3a" stroke-width="5"/>
+  <circle cx="53" cy="62" r="6.5" fill="#2bc4c9" stroke="#231a3a" stroke-width="3.5"/>
+  <circle cx="75" cy="62" r="6.5" fill="#2bc4c9" stroke="#231a3a" stroke-width="3.5"/>
+  <path d="M54 76 Q64 81 74 76" fill="none" stroke="#231a3a" stroke-width="4" stroke-linecap="round"/>
+</g>
+</svg>

@@ -16,7 +16,7 @@ export type SimPhase = "editing" | "running" | "paused";
 /**
  * In-progress challenge-condition picking draft (faithful port of the legacy
  * ConditionsWindow stage-picking flow, src/Gui/ConditionsWindow.ts +
- * ControllerGame GetBox/HLine/VLine/ShapeForConditions :1088-1114). While the
+ * ControllerGame GetBox/HLine/VLine/ShapeForConditions). While the
  * author is drawing a condition's box/line region or clicking its subject/object
  * shape on the stage, this holds the drafted condition and what pick is awaited.
  * null when not picking. Plain-serializable (no Pixi / no class instances).
@@ -84,11 +84,11 @@ export type PartSnapshot = {
 	density?: number;
 	/** Superset/prototype shatter-susceptibility, 0..MAX_FRAGILITY. */
 	fragility?: number;
-	/** Jaybit adjustable material, 1..30 UI scale like density. */
+	/** adjustable material, 1..30 UI scale like density. */
 	friction?: number;
 	restitution?: number;
 	collide?: boolean;
-	/** Jaybit collision layers A-D + self-collision (ShapePart AND PrismaticJoint). */
+	/** collision layers A-D + self-collision (ShapePart AND PrismaticJoint). */
 	collA?: boolean;
 	collB?: boolean;
 	collC?: boolean;
@@ -97,19 +97,19 @@ export type PartSnapshot = {
 	cameraFocus?: boolean;
 	/** "Fixate": maps to Part.isStatic. */
 	fixate?: boolean;
-	/** IB3 "Fixed Rotation": locks the body angle (ShapePart.fixedRotation). */
+	/** "Fixed Rotation": locks the body angle (ShapePart.fixedRotation). */
 	fixedRotation?: boolean;
 	outline?: boolean;
 	/** "Outlines Behind": maps to ShapePart.terrain. */
 	outlineBehind?: boolean;
 	undragable?: boolean;
-	/** IB3 superset: editor lock (a locked part can't be dragged). */
+	/** Editor lock (a locked part can't be dragged). */
 	locked?: boolean;
-	/** IB3 superset: outline opacity 0..255 (shapes). */
+	/** Outline opacity 0..255 (shapes). */
 	borderOpacity?: number;
-	/** IB3 superset: show the joint/thruster graphic during simulation. */
+	/** Show the joint/thruster graphic during simulation. */
 	visualInSim?: boolean;
-	/** IB3 superset: joint/thruster graphic scales with zoom (else constant on-screen). */
+	/** Joint/thruster graphic scales with zoom (else constant on-screen). */
 	scaleToZoom?: boolean;
 
 	// Joint (RevoluteJoint / PrismaticJoint)
@@ -131,12 +131,12 @@ export type PartSnapshot = {
 	autoCW?: boolean;
 	autoCCW?: boolean;
 	autoOscillate?: boolean;
-	/** IB3 independent prismatic auto directions (SlidingJoint.autoExpand/Retract). */
+	/** Independent prismatic auto directions (PrismaticJoint.autoExpand/autoRetract). */
 	autoExpand?: boolean;
 	autoRetract?: boolean;
-	/** IB3 SlidingJoint.beginExpanded. */
+	/** PrismaticJoint.beginExpanded. */
 	beginExpanded?: boolean;
-	/** IB3 per-direction key enable: cw/ccw (revolute), expand/retract (prismatic). */
+	/** Per-direction key enable: cw/ccw (revolute), expand/retract (prismatic). */
 	enableKeyCW?: boolean;
 	enableKeyCCW?: boolean;
 	enableKeyExpand?: boolean;
@@ -151,14 +151,14 @@ export type PartSnapshot = {
 	thrustKey?: number;
 	/** Thrusters.autoOn / Cannon has none. */
 	autoOn?: boolean;
-	/** IB3 Thrusters.enableKey — whether the thrust key is honored. */
+	/** Thrusters.enableKey — whether the thrust key is honored. */
 	enableKey?: boolean;
 
 	// Cannon
 	/** Cannon.fireKey code. */
 	fireKey?: number;
 
-	// Bomb (IB3 port — src/Parts/Bomb.ts; `strength` above carries bomb strength).
+	// Bomb (port — src/Parts/Bomb.ts; `strength` above carries bomb strength).
 	/** Blast reach in world units (0..50). */
 	blastRadius?: number;
 	/** Arm-to-explode delay in ms (Bomb.delay; named bombDelay to avoid clashing). */
@@ -178,10 +178,10 @@ export type PartSnapshot = {
 	displayKey?: number;
 	alwaysVisible?: boolean;
 	scaleWithZoom?: boolean;
-	/** IB3 TextPart.visibleOnStart (angle is carried by the shared `angle` field). */
+	/** TextPart.visibleOnStart (angle is carried by the shared `angle` field). */
 	visibleOnStart?: boolean;
 
-	// --- Triggers (Jaybit AdvancedPropertiesWindow read-model) ---
+	// --- Triggers (AdvancedPropertiesWindow read-model) ---
 	// Trigger SOURCE fields (ShapePart: Circle/Rectangle/Triangle/Cannon) — two
 	// symmetric slots, each a comma-separated name CSV + a TRIGGER_* action
 	// (0-6, TRIGGER_NONE) + "same name hit" / "on ground hit" flags. Exposed so the
@@ -232,13 +232,13 @@ export interface SandboxState {
 	/** downward gravity magnitude; the y of b2Vec2(gravityX, gravity). Default 15. */
 	gravity: number;
 	/**
-	 * HORIZONTAL gravity (IB3 superset — IB3 applies b2Vec2(gravityX, gravityY),
-	 * Control/Physics.as:176; IB2 only ever had vertical). Default 0. Applied at the
+	 * HORIZONTAL gravity: the world gravity is b2Vec2(gravityX, gravity). The
+	 * original IB2 only had vertical gravity. Default 0. Applied at the
 	 * next play like `gravity`.
 	 */
 	gravityX: number;
 	/**
-	 * Restitution COMBINE mode (IB3 superset — b2Settings.useRestitution:
+	 * Restitution COMBINE mode (superset — b2Settings.useRestitution:
 	 * 0 RES_HIGHEST / 1 RES_AVERAGE / 2 RES_PRODUCT / 3 RES_SQRT / 4 RES_SIN /
 	 * 5 RES_SQRTAVG). Default 0 (highest), which is exactly IB2's fixed behaviour.
 	 * Functional under engine 1 (Box2D 2.1a, which has the combine switch); engine 0
@@ -260,9 +260,9 @@ export interface SandboxState {
 	/** Derived camera-clamp / cloud-spawn extent (ControllerSandbox.ts:680-714). */
 	bounds: { minX: number; maxX: number; minY: number; maxY: number };
 	/**
-	 * IB3 water settings (Control/WaterControl.as / SandboxSettings water
-	 * fields — see src/core/waterSystem.ts). enabled defaults false; when on,
-	 * play builds a WaterSystem (buoyancy + tide/wave controllers) from this.
+	 * Water settings (SandboxSettings water fields — see
+	 * src/core/waterSystem.ts). enabled defaults false; when on,
+	 * play builds a WaterSystem (buoyancy with a tidal or wave surface) from this.
 	 */
 	water: WaterState;
 	/**
@@ -331,7 +331,7 @@ export interface TutorialState {
 	 * Latches true when the active tutorial's win condition is met (the "won"
 	 * event fired this session). Drives the App shell's congratulations popup +
 	 * return-to-menu flow (legacy ControllerGame.Update -> ScoreWindow on
-	 * ChallengeOver for ControllerTutorial, ControllerGame.as:2337-2360). Reset to
+	 * ChallengeOver for ControllerTutorial, ControllerGame.as). Reset to
 	 * false when a new tutorial is loaded.
 	 */
 	won: boolean;
@@ -414,7 +414,7 @@ export interface GameState {
 	 * on finalize / cancel. The Vue ConditionsPanel reads it to hide itself + show
 	 * the "Draw a box / Click a shape" hint; GameCanvas reads `awaiting` to gate
 	 * the picking gesture. See ConditionsWindow.FinishDrawingCondition /
-	 * FinishSelectingForCondition (:270-336).
+	 * FinishSelectingForCondition.
 	 */
 	conditionDraft: ConditionDraft | null;
 	/**
@@ -435,8 +435,7 @@ export interface GameState {
 	 * Live water-surface read-model (offset/normal.x/waves), refreshed each
 	 * step by the core's WaterSystem — the renderer draws the animated surface
 	 * from it (waterRenderer.ts). null while editing or when water is disabled;
-	 * the renderer falls back to a static surface at sandbox.water.height then
-	 * (WaterControl.GetGPath's non-initted branch).
+	 * the renderer falls back to a static surface at sandbox.water.height then.
 	 */
 	water: WaterSurfaceState | null;
 }

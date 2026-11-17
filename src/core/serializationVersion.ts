@@ -1,28 +1,25 @@
-// Jaybit-format version header constants + helpers (node-clean, no deps).
+// Export-code header constants + small code/file helpers (node-clean, no deps).
 //
-// Jaybit 2.33 prepends two writeUTF fields to every export (robot / replay /
-// challenge): a sentinel prefix and a "version + type tag" string
-// (Database.as ExportRobot :2081-2107 / ExportChallenge :1948-1974 /
-// ExportReplay :1655-1695). On import the first UTF is compared against the
-// prefix — since a legacy CE code's first UTF is the user-typed name and no
-// name equals the sentinel, presence of the prefix unambiguously marks a
-// Jaybit-format code (ImportRobot :3159-3188 et al.). The version string
-// itself is informational only: no 2.33 code path parses it back out of a
-// loaded code (only the main-menu update check consumes CheckVersionNumber).
+// HEADER FORMAT. Every export (robot / replay / challenge) we write starts with
+// two Flash UTF strings (u16 length + UTF-8):
+//   1. VERSION_PREFIX — a fixed sentinel;
+//   2. VERSION_STRING + a type tag (TYPE_TAG_*), e.g. "2.34.0.0 ibro".
+// The original IncrediBots 2 format had no header and started with the
+// user-typed design name instead. Since no name equals the sentinel, the
+// presence of the prefix identifies a headered code. The version/type string is
+// informational: loading never depends on it. The same header is used by the
+// IncrediBots 2 community editions, whose codes therefore load directly.
 
 import { ByteArray } from "../General/ByteArray";
 import { Base64Decoder } from "../mx/utils/Base64Decoder";
 import { Base64Encoder } from "../mx/utils/Base64Encoder";
 
-/** The sentinel written as the first UTF of every Jaybit-format export (Database.as:194). */
+/** Sentinel written as the first UTF of every headered export. */
 export const VERSION_PREFIX = "kezcuvwistoup";
 
 /**
- * The version our exports embed after the prefix (Jaybit writes
- * Main.VERSION_STRING = "2.33.0.1"). We use our own dotted-quad so Jaybit's
- * CheckVersionNumber can still parse it (4 numeric "."-separated components):
- * 2.34.0.0 identifies this TS port as a post-2.33.0.1 lineage while remaining
- * format-identical. Nothing in Jaybit gates loading on this value.
+ * Version embedded after the prefix: four dot-separated numbers so other
+ * readers of the format can parse it. Nothing gates loading on this value.
  */
 export const VERSION_STRING = "2.34.0.0";
 
@@ -31,53 +28,40 @@ export const TYPE_TAG_ROBOT = " ibro";
 export const TYPE_TAG_REPLAY = " ibre";
 export const TYPE_TAG_CHALLENGE = " ibch";
 
-// --- CheckVersionNumber (Database.as:865-927) ------------------------------
+// --- version comparison (update checks only; codes are never version-gated) --
 
 export const SAME_VERSION = 0;
 export const NEWER_VERSION = 1;
 export const OLDER_VERSION = -1;
 
-/**
- * Compare an incoming dotted version string against OUR version string.
- * Faithful port of Database.CheckVersionNumber: exact match => SAME_VERSION;
- * our version is truncated at the first "a"/"b" (alpha/beta suffix); both are
- * split on "." into exactly 4 numeric components (missing/NaN => 0) and
- * compared lexicographically; equal numbers but we're a prerelease =>
- * NEWER_VERSION. Only used for update checks — codes are never version-gated.
- */
-export function checkVersionNumber(theirs: string, ours: string = VERSION_STRING): number {
-	if (ours === theirs) return SAME_VERSION;
-	let ownVersion = ours;
-	const theirParts = theirs.split(".", 4);
-	let suffixIndex = ownVersion.search("a");
-	let isPrerelease = suffixIndex > -1;
-	if (!isPrerelease) {
-		suffixIndex = ownVersion.search("b");
-		isPrerelease = suffixIndex > -1;
-	}
-	if (isPrerelease) ownVersion = ownVersion.substring(0, suffixIndex);
-	const ownParts = ownVersion.split(".", 4);
-	const theirNums: number[] = new Array(4);
-	const ownNums: number[] = new Array(4);
-	for (let i = 0; i < 4; i++) {
-		theirNums[i] = i < theirParts.length && !isNaN(parseInt(theirParts[i])) ? parseInt(theirParts[i]) : 0;
-		ownNums[i] = i < ownParts.length && !isNaN(parseInt(ownParts[i])) ? parseInt(ownParts[i]) : 0;
-	}
-	for (let i = 0; i < 4; i++) {
-		if (ownNums[i] > theirNums[i]) return OLDER_VERSION;
-		if (theirNums[i] > ownNums[i]) return NEWER_VERSION;
-	}
-	if (isPrerelease) return NEWER_VERSION;
-	return SAME_VERSION;
+/** Four numeric components of a dotted version (missing or non-numeric -> 0). */
+function versionNumbers(v: string): number[] {
+	const parts = v.split(".");
+	return [0, 1, 2, 3].map((i) => parseInt(parts[i] ?? "", 10) || 0);
 }
 
-// --- Files vs codes (Database.as ImportDecode :259-264 / ExportEncode :2327-2333)
+/**
+ * Is `theirs` newer or older than `ours`? Identical strings are the same
+ * version. A prerelease build of ours (an "a" or "b" after the numbers) counts
+ * as older than the release with the same numbers.
+ */
+export function checkVersionNumber(theirs: string, ours: string = VERSION_STRING): number {
+	if (theirs === ours) return SAME_VERSION;
+	const stageAt = ours.search(/[ab]/);
+	const prerelease = stageAt >= 0;
+	const mine = versionNumbers(prerelease ? ours.slice(0, stageAt) : ours);
+	const other = versionNumbers(theirs);
+	for (let i = 0; i < 4; i++) {
+		if (other[i] !== mine[i]) return other[i] > mine[i] ? NEWER_VERSION : OLDER_VERSION;
+	}
+	return prerelease ? NEWER_VERSION : SAME_VERSION;
+}
+
+// --- files vs codes ----------------------------------------------------------
 
 /**
- * A .ibro/.ibre/.ibch FILE is byte-identical to the base64-decode of the text
- * CODE — no extra framing (Jaybit ControllerGame.finishExportingThenSave saves
- * the compressed ByteArray verbatim; ConvertWindow's code->file conversion is
- * a plain base64-decode).
+ * An exported FILE (.ibro / .ibre / .ibch) holds exactly the bytes the text
+ * CODE base64-encodes — there is no extra framing.
  */
 export function codeToFileBytes(code: string): Uint8Array {
 	const decoder = new Base64Decoder();
@@ -95,26 +79,22 @@ export function fileBytesToCode(bytes: ArrayBuffer | Uint8Array): string {
 }
 
 /**
- * Database.IsEncryptedText (:3450-3453): a text export code always starts
- * with "eN" because zlib output starts 0x78 0xDA (deflate, max compression)
- * and base64("\x78\xDA…") = "eN…". Used to sniff whether loaded file bytes
- * are a pasted text code or the raw compressed blob
- * (ControllerGame.loadRobotBrowseComplete :1008-1029).
+ * Does this text look like an export code? Codes are base64 of zlib data, and
+ * zlib streams at maximum compression begin 0x78 0xDA, which base64-encodes to
+ * "eN".
  */
 export function isEncryptedText(s: string): boolean {
-	return s.indexOf("eN") === 0;
+	return s.startsWith("eN");
 }
 
 /**
- * Sniff loaded file bytes: if they are ASCII text starting with "eN" they are
- * a base64 CODE pasted into a file (return it as a string); otherwise they are
- * the raw compressed blob. Mirrors loadRobotBrowseComplete's
- * readUTFBytes+indexOf("eN") test — only the first two bytes matter.
+ * Sniff loaded file bytes: ASCII starting with "eN" is a code pasted into a
+ * file (returned as a string); anything else is the compressed blob itself.
  */
 export function sniffFileBytes(bytes: ArrayBuffer | Uint8Array): { kind: "code"; code: string } | { kind: "binary" } {
 	const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
 	if (u8.length >= 2 && u8[0] === 0x65 /* e */ && u8[1] === 0x4e /* N */) {
-		// Base64 codes are pure ASCII, so a byte-wise char decode is exact.
+		// Base64 is pure ASCII, so a byte-wise char decode is exact.
 		let code = "";
 		for (let i = 0; i < u8.length; i++) code += String.fromCharCode(u8[i]);
 		return { kind: "code", code: code.trim() };
@@ -122,16 +102,15 @@ export function sniffFileBytes(bytes: ArrayBuffer | Uint8Array): { kind: "code";
 	return { kind: "binary" };
 }
 
+/** Characters not allowed in a download filename (replaced with "_"). */
+const UNSAFE_FILENAME_CHARS = /[\s/\\:*?"<>|%.,[\]'=;^]/g;
+
 /**
- * Sanitize a robot/replay/challenge name into a save filename, exactly as
- * ControllerGame.finishExportingThenSave (:6521-6560): the special-character
- * class is replaced with "_", the result capped at 150 chars, and an empty
- * result falls back to "new" + type ("newrobot" / "newreplay" / "newchallenge").
- * The caller appends the extension (.ibro/.ibre/.ibch).
+ * Turn a design name into a download filename stem: unsafe characters become
+ * "_", the result is capped at 150 characters, and an empty name becomes
+ * "new" + type. The caller appends the extension.
  */
 export function sanitizeFileName(name: string, type: "robot" | "replay" | "challenge"): string {
-	let sanitized = name.replace(/[\/\\\:\*\?\"\<\>\|\%\.\,\[\]\'\=\;\^ ]/gi, "_");
-	if (sanitized.length > 150) sanitized = sanitized.substring(0, 150);
-	if (sanitized.length === 0) sanitized = "new" + type;
-	return sanitized;
+	const stem = name.replace(UNSAFE_FILENAME_CHARS, "_").slice(0, 150);
+	return stem.length > 0 ? stem : "new" + type;
 }

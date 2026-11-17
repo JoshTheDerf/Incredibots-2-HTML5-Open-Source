@@ -20,7 +20,7 @@ the Vue + Nuxt UI rewrite.
   needs are polyfilled by `vite-plugin-node-polyfills`.
 - `npm run dev` and `npm run build` are both green. Served at `thederf.com/ib2`
   by Caddy reverse-proxying the host Vite dev server (see
-  `../compose/caddy/Caddyfile`, snippet `(ib2_routing)`).
+  `../../compose/caddy/Caddyfile`, snippet `(ib2_routing)`).
 
 **Deferred:** pixi 6 → 8. Blocked by abandoned plugins (`pixi-text-input`,
 `pixi-scrollbox`) that have no pixi-8 versions — and those, plus `src/Gui/*`, are

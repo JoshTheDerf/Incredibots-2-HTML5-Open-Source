@@ -41,8 +41,8 @@ export function applyConditionShapes(core: CoreInternals,
  * Construct a WinCondition and push it onto the live challenge. Shared by the
  * addWinCondition command and the interactive-pick finalize path so the
  * condition-construction lives in ONE place (ConditionsWindow pushed a fresh
- * WinCondition in both FinishDrawingCondition :272-290 and
- * FinishSelectingForCondition :323-327). Fires the tutorial milestone.
+ * WinCondition in both FinishDrawingCondition and
+ * FinishSelectingForCondition). Fires the tutorial milestone.
  */
 export function pushWinCondition(core: CoreInternals, 
 	name: string,
@@ -62,7 +62,7 @@ export function pushWinCondition(core: CoreInternals,
 	}
 	applyConditionShapes(core, cond, shape1Id, shape2Id);
 	core.challenge.challenge.winConditions.push(cond);
-	// ChallengeEditor milestones (ControllerChallengeEditor.Update :364-372). The
+	// ChallengeEditor milestones. The
 	// legacy fires 95 "clickedConditions" when the Conditions dialog opens and 96
 	// "addingCondition" while a shape is being picked; those UI-dialog steps have
 	// no dedicated command, so we walk the machine's cursor through them here (each
@@ -112,14 +112,14 @@ export function pushLossCondition(core: CoreInternals,
 
 // --- Interactive condition stage-picking -------------------------------
 //
-// Faithful port of ConditionsWindow.addWin/LossButtonPressed (:226-268) +
-// GetBox/HLine/VLine/ShapeForConditions (ControllerGame :1088-1114) +
-// FinishDrawingCondition / FinishSelectingForCondition (:270-336).
+// Faithful port of ConditionsWindow.addWin/LossButtonPressed +
+// GetBox/HLine/VLine/ShapeForConditions +
+// FinishDrawingCondition / FinishSelectingForCondition.
 
 /** Compute what pick a draft's OBJECT needs (after any shape1 pick is done). */
 export function awaitForObject(core: CoreInternals, object: number): "box" | "hline" | "vline" | "shape2" {
 	// ConditionsWindow: obj 0 -> box; obj <3 (1,2) -> horizontal line; obj <5
-	// (3,4) -> vertical line; else (5,6) -> a second shape (:234-243).
+	// (3,4) -> vertical line; else (5,6) -> a second shape.
 	if (object === 0) return "box";
 	if (object < 3) return "hline";
 	if (object < 5) return "vline";
@@ -240,7 +240,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			return true;
 		}
 		case "startConditionPick": {
-			// ConditionsWindow.addWin/LossButtonPressed (:226-268): subject-0
+			// ConditionsWindow.addWin/LossButtonPressed: subject-0
 			// picks shape1 FIRST (selectingForShape1), then the object pick;
 			// otherwise go straight to the object's box/line/shape2 pick.
 			if (!core.challenge) return true;
@@ -259,7 +259,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			return true;
 		}
 		case "conditionPickBox": {
-			// FinishDrawingCondition index math (ConditionsWindow :270-314):
+			// FinishDrawingCondition index math:
 			//   obj 0 (box):   min/max of the two corners.
 			//   obj <3 (hline): (x1,y1)-(x2,y1)  — horizontal span at y1.
 			//   else  (vline): (x1,y1)-(x1,y2)  — vertical span at x1.
@@ -278,7 +278,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			return true;
 		}
 		case "conditionPickShape": {
-			// FinishSelectingForCondition (:316-334). shape1 pick (subject-0):
+			// FinishSelectingForCondition. shape1 pick (subject-0):
 			// store shape1, then continue the add flow — either the object needs
 			// a region/shape2 (advance awaiting) or it's obj<5 (finalize now with
 			// no region, matching addWinButtonPressed(false) falling through the
@@ -294,7 +294,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 				setConditionDraft(core, { ...draft, shape1Id: command.shapeId, awaiting: next, firstClick: null });
 			} else {
 				// shape2: FinishSelectingForCondition else-branch — set shape2 (+
-				// existing shape1) and push (:322-333). No region.
+				// existing shape1) and push. No region.
 				setConditionDraft(core, { ...draft, shape2Id: command.shapeId });
 				finalizeConditionDraft(core, null);
 			}
@@ -308,7 +308,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			if (!core.challenge) return true;
 			const ch = core.challenge.challenge;
 			// Panel already un-inverts the editor's "exclude" checkboxes
-			// (RestrictionsWindow stores !box.selected :348-355).
+			// (RestrictionsWindow stores !box.selected).
 			ch.circlesAllowed = command.circles;
 			ch.rectanglesAllowed = command.rects;
 			ch.trianglesAllowed = command.tris;
@@ -317,11 +317,11 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			ch.slidingJointsAllowed = command.prismatic;
 			ch.thrustersAllowed = command.thrusters;
 			ch.cannonsAllowed = command.cannons;
-			// Jaybit "Exclude Triggers" (RestrictionsWindow.as:736). Optional so
-			// pre-Jaybit dispatch sites leave the flag untouched.
+			// "Exclude Triggers". Optional so
+			// pre-dispatch sites leave the flag untouched.
 			if (command.triggers !== undefined) ch.triggersAllowed = command.triggers;
 			core.syncChallenge();
-			// ChallengeEditor milestones (ControllerChallengeEditor.Update :385-390):
+			// ChallengeEditor milestones:
 			// opening the Restrictions dialog -> 103 "clickedRestrictions" (no dedicated
 			// command, walk the cursor); excluding Fixed+Sliding joints AND Thrusters ->
 			// 105 "excludedStuff" (fixed && sliding && thrusters now disallowed).
@@ -342,7 +342,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			ch.nonCollidingAllowed = command.nonColliding;
 			ch.showConditions = command.showConditions;
 			core.syncChallenge();
-			// ChallengeEditor milestone (ControllerChallengeEditor.Update :391-393):
+			// ChallengeEditor milestone:
 			// "Allow user Control of Bot" unchecked -> 106 "disallowedControl". Walk the
 			// cursor through clickedRestrictions first in case setAllowedParts wasn't the
 			// dispatch that opened the dialog (cursor-gated, so it's a no-op if already
@@ -359,7 +359,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			// null == the ∓Number.MAX_VALUE "no limit" sentinel (Challenge.ts:22-28).
 			ch.minDensity = command.minDensity === null ? NO_LIMIT_MIN : command.minDensity;
 			ch.maxDensity = command.maxDensity === null ? NO_LIMIT_MAX : command.maxDensity;
-			// Jaybit friction/restitution limits (optional in the command payload;
+			// friction/restitution limits (optional in the command payload;
 			// omitted == no limit).
 			ch.minFriction = command.minFriction == null ? NO_LIMIT_MIN : command.minFriction;
 			ch.maxFriction = command.maxFriction == null ? NO_LIMIT_MAX : command.maxFriction;
@@ -381,7 +381,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			area.upperBound.Set(command.maxX, command.maxY);
 			core.challenge.challenge.buildAreas.push(area);
 			core.syncChallenge();
-			// ChallengeEditor milestones (ControllerChallengeEditor.Update :358-363):
+			// ChallengeEditor milestones:
 			// clicking the build-box tool -> 93 "clickedBuildBox"; drawing the box ->
 			// 94 "builtBuildBox". The tool-click has no dedicated command, so walk the
 			// cursor through it before the built-box milestone (cursor-gated).
@@ -400,7 +400,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			return true;
 		}
 		case "enterChallengePlay": {
-			// ControllerChallenge.playButton first press (:39-50): snapshot the
+			// ControllerChallenge.playButton first press: snapshot the
 			// editable robot into challenge.allParts, enter play mode, mark those
 			// parts uneditable, then CheckIfPartsFit + clear selection.
 			if (!core.challenge || core.challenge.playMode) return true;
@@ -423,7 +423,7 @@ export function applyChallengeCommand(core: CoreInternals, command: Command): bo
 			return true;
 		}
 		case "editChallenge": {
-			// ControllerChallenge.editButton (:64-76): guarded by playOnly; restore
+			// ControllerChallenge.editButton: guarded by playOnly; restore
 			// the saved robot parts as editable again and leave play mode.
 			if (!core.challenge) return true;
 			if (core.challenge.playOnly) return true; // "This challenge is uneditable!"

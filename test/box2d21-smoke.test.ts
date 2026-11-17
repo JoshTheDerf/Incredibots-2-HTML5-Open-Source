@@ -89,7 +89,7 @@ describe("Box2D 2.1a standalone engine", () => {
 		bc.angularDrag = 1;
 		bc.useDensity = false;
 		bc.useWorldGravity = true;
-		world.AddController(bc); // IB3 WaterControl.as:135 uses AddController
+		world.AddController(bc);
 		bc.AddBody(box);
 
 		for (let i = 0; i < 600; i++) {

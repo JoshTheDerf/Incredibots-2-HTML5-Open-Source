@@ -17,6 +17,8 @@ import { TutorialGroundRenderer } from "./tutorialGroundRenderer";
 import { ChallengeGroundRenderer } from "./challengeGroundRenderer";
 import { GridRenderer } from "./gridRenderer";
 import { WaterRenderer } from "./waterRenderer";
+import { CosmeticsRenderer } from "./cosmeticsRenderer";
+import { activeLooks } from "../cosmetics";
 import type { useGameStore } from "../gameStore";
 import type { useUiPrefs } from "../uiPrefs";
 
@@ -49,14 +51,17 @@ export class RendererStack {
 	// (Tank/Shapes/Car/Jumpbot/Dumpbot/Catapult, levelIndex 0-5) is active.
 	private tutorialGround: TutorialGroundRenderer | null = null;
 	private challengeGround: ChallengeGroundRenderer | null = null;
-	// Renderer-only editor grid (IB3 GridControl.as port). Mounted ABOVE the
+	// Renderer-only editor grid. Mounted ABOVE the
 	// terrain visuals but BELOW the Draw sprite so parts render over the grid;
 	// drawn only while editing with the gridEnabled pref on.
 	private grid: GridRenderer | null = null;
-	// Water layer (IB3 WaterControl draw port). Mounted ABOVE the Draw sprite —
-	// IB3 draws the water in front of the parts (SandboxControl.Init addChild
-	// order) so submerged parts show through the translucent fill.
+	// Water layer. Mounted ABOVE the Draw sprite — the water is drawn in front
+	// of the parts so submerged parts show through the translucent fill.
 	private water: WaterRenderer | null = null;
+	// Equipped cosmetics (part finishes, trails, flames, blasts), above the water
+	// and below the gesture overlay. Purely visual; reads part geometry only.
+	private cosmetics: CosmeticsRenderer | null = null;
+	private lastOutcome: string | null = null;
 	private resizeObserver: ResizeObserver | null = null;
 	private tickerFn: (() => void) | null = null;
 
@@ -124,7 +129,7 @@ export class RendererStack {
 		this.challengeGround = new ChallengeGroundRenderer();
 		app.stage.addChild(this.challengeGround.view);
 
-		// Editor grid (IB3 GridControl.as port), above the terrain visuals and below
+		// Editor grid, above the terrain visuals and below
 		// the world Draw sprite so parts render over the grid lines. Drawn per frame
 		// in renderWorld, only while editing with the gridEnabled pref on.
 		this.grid = new GridRenderer();
@@ -135,10 +140,12 @@ export class RendererStack {
 		this.draw = new Draw();
 		this.draw.m_sprite = this.drawSprite;
 
-		// Water layer, in FRONT of the world Draw sprite (IB3 SandboxControl.Init
-		// puts waterControl above the parts) and below the marquee overlay.
+		// Water layer, in FRONT of the world Draw sprite and below the marquee overlay.
 		this.water = new WaterRenderer();
 		app.stage.addChild(this.water.view);
+
+		this.cosmetics = new CosmeticsRenderer();
+		app.stage.addChild(this.cosmetics.view);
 
 		// Marquee overlay lives above the Draw sprite; Draw never touches it.
 		this.overlay = new Graphics();
@@ -233,9 +240,7 @@ export class RendererStack {
 			this.challengeGround.view.visible = builtIn === "climb" || builtIn === "monkeyBars";
 		}
 
-		// Editor grid: redraw for the current camera each frame. Edit-mode only —
-		// IB3 only ever shows the grid in the editor (GameControl.gridButton
-		// :4235-4241; the sim screens never enable it).
+		// Editor grid: redraw for the current camera each frame. Edit-mode only.
 		if (this.grid) {
 			this.grid.update(
 				camera,
@@ -257,7 +262,7 @@ export class RendererStack {
 		const selected = new Set(state.edit.selection);
 		const selectedParts: Part[] = state.parts.filter((p) => selected.has(p.id));
 
-		// Joint visualization (Jaybit HighlightForJoint, ControllerGame.as:2632-2645):
+		// Joint visualization:
 		// when exactly one JOINT is selected, blink the two shapes it connects (±0.1
 		// fill alpha, applied in Draw). Render-derived, NOT a flag on parts. Gated behind
 		// the "Highlight Parts for Joint" pref (default on).
@@ -302,6 +307,23 @@ export class RendererStack {
 			// Joint-visualization highlight set (the two shapes of the selected joint).
 			/* highlightForJVIds */ jvIds as any
 		);
+
+		this.renderCosmetics(state, w, h);
+	}
+
+	/**
+	 * Cosmetics pass: draw each part's looks over the world just painted by
+	 * renderWorld (same camera), and fire the win burst once per won run.
+	 */
+	renderCosmetics(state: CoreState, w: number, h: number): void {
+		if (!this.cosmetics || !this.draw) return;
+		const looks = activeLooks.value;
+		const outcome = state.challenge?.outcome === "won" || state.tutorial?.won ? "won" : null;
+		if (outcome === "won" && this.lastOutcome !== "won") this.cosmetics.celebrate(w, h, looks);
+		this.lastOutcome = outcome;
+		const fragments = this.game.liveFragments() as Part[];
+		const parts = fragments.length > 0 ? [...(state.parts as Part[]), ...fragments] : (state.parts as Part[]);
+		this.cosmetics.render(parts, this.draw, state.sim.phase, looks, w, h);
 	}
 
 	/** Tear the whole stack down (unmount). Safe to call after a failed init. */
@@ -325,6 +347,8 @@ export class RendererStack {
 		this.grid = null;
 		this.water?.destroy();
 		this.water = null;
+		this.cosmetics?.destroy();
+		this.cosmetics = null;
 		if (this.app) {
 			this.app.destroy(true, { children: true });
 			this.app = null;

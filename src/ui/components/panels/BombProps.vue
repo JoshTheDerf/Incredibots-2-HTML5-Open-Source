@@ -1,11 +1,10 @@
 <script setup lang="ts">
-// Bomb edit panel (IB3 Bomb port, P2). Mirrors the CannonProps pattern: the
-// shared ShapePart physical props (density/collide/fixate/outline/colour) plus
-// the bomb-only fields, with ranges from IB3 Util.as BO_* consts
-// (strength 0..40, blast radius 0..50, sensitivity 0..100; delay in ms).
+// Bomb edit panel. Mirrors the CannonProps pattern: the shared ShapePart
+// physical props (density/collide/fixate/outline/colour) plus the bomb-only
+// fields (strength 0..40, blast radius 0..50, sensitivity 0..100; delay in ms).
 import { computed } from "vue";
 import { useGameStore } from "../../gameStore";
-import { useColourField } from "../../composables/useColourField";
+import PartColourField from "./PartColourField.vue";
 import IbButton from "../IbButton.vue";
 
 const game = useGameStore();
@@ -88,7 +87,6 @@ const triggerList = computed({
 	set: (v: string) => game.dispatch({ type: "setTriggerList", partIds: ids.value, value: v }),
 });
 
-const { localColour, opacity, applyColour } = useColourField();
 </script>
 
 <template>
@@ -146,13 +144,7 @@ const { localColour, opacity, applyColour } = useColourField();
 		<div class="checkboxes"><UCheckbox v-model="outline" label="Show Outlines" /></div>
 
 		<UFormField label="Color" class="field">
-			<div class="colour-row">
-				<input v-model="localColour" type="color" class="colour-swatch" />
-				<UFormField label="Opacity" class="opacity-field">
-					<USlider v-model="opacity" :min="0" :max="100" :step="1" size="sm" />
-				</UFormField>
-			</div>
-			<IbButton family="blue" label="Change Color" class="colour-apply" @click="applyColour" />
+			<PartColourField />
 		</UFormField>
 
 		<div class="order-buttons">
@@ -206,31 +198,9 @@ const { localColour, opacity, applyColour } = useColourField();
 	gap: 8px;
 }
 
-.colour-row {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-}
 
-.colour-swatch {
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	border: 1px solid var(--ib-purple);
-	border-radius: 6px;
-	background: none;
-	cursor: pointer;
-	flex-shrink: 0;
-}
 
-.opacity-field {
-	flex: 1;
-}
 
-.colour-apply {
-	margin-top: 4px;
-	align-self: flex-start;
-}
 
 .order-buttons {
 	display: flex;

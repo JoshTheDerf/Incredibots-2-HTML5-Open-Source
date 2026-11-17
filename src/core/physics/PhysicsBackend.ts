@@ -148,7 +148,7 @@ export interface WorldDef {
 	gravityY: number;
 	doSleep: boolean;
 	/**
-	 * Restitution combine mode (IB3 superset — b2Settings.useRestitution). Optional;
+	 * Restitution combine mode (b2Settings.restitutionMixMode). Optional;
 	 * engines that support it (engine 1 / Box2D 2.1a) apply it at world creation,
 	 * others ignore it. 0 = RES_HIGHEST (the default / IB2 behaviour).
 	 */
@@ -164,44 +164,40 @@ export interface BodyTransform {
 
 // --- water / buoyancy controllers ---
 //
-// The two Box2DFlash ports (engines 0/1) both ship the 2.1a buoyancy/tide/wave
-// controller framework (src/Box2D + src/Box2D21 /Dynamics/Controllers), and both
-// worlds Step every registered controller at the top of Solve. WaterSystem owns
-// the WaterState -> controller-params projection (density scale, surface offset,
-// the tide/wave surface-animation closures) and the buoyant-flag / addedToWater
-// bookkeeping; the backend only CREATES the engine's controller, REGISTERS a body
-// on it, and reads the live surface back for the renderer — the three ops whose
-// concrete classes/handles differ per engine. Water type ints mirror
-// SandboxSettings.WATER_TYPE_* / IB3 WaterControl.TYPE_* (Control/WaterControl.as
-// :19-21).
+// The surface animation and force law are shared by every engine (./fluid.ts).
+// WaterSystem owns the WaterState -> controller-params projection (density
+// scale, surface offset, the tide surface-animation closures) and the
+// buoyant-flag / addedToWater bookkeeping; the backend only CREATES the engine's
+// controller, REGISTERS a body on it, and reads the live surface back for the
+// renderer — the three ops whose concrete classes/handles differ per engine.
+// Water type ints match SandboxSettings.WATER_TYPE_* (and the save format).
 
 /** Water surface type: a tide controller (animated height/tilt). */
 export const WATER_TYPE_TIDE = 0;
-/** Water surface type: a continuous-wave controller. */
+/** Water surface type: a level surface disturbed by a travelling wave train. */
 export const WATER_TYPE_WAVE = 1;
 
 /**
  * Plain-data description of a water controller, projected from WaterState by
- * WaterSystem (the single owner of the surface-animation math + unit scaling).
- * Mirrors IB3 WaterControl.Init (Control/WaterControl.as :99-136): TYPE_TIDE ->
- * b2TideController with tideFunc/normalXFunc closures; TYPE_WAVE ->
- * b2WaveController with the fixed continuous generator.
+ * WaterSystem (the single owner of the unit scaling). TYPE_TIDE animates one
+ * plane with tideFunc/normalXFunc; TYPE_WAVE runs the fixed wave train in
+ * fluid.ts.
  */
 export interface WaterControllerDef {
 	/** WATER_TYPE_TIDE (0) / WATER_TYPE_WAVE (1). */
 	type: number;
 	/** Fluid density, ALREADY Box2D-scaled (Util.DensityToBox2D) by WaterSystem. */
 	density: number;
-	/** Surface offset along the (0,-1) normal = -height (WaterControl.Init :116/129). */
+	/** Surface offset along the (0,-1) normal = -height. */
 	surfaceOffset: number;
-	/** Linear drag co-efficient (WaterControl.Init :117/130). */
+	/** Linear drag co-efficient. */
 	linearDrag: number;
-	/** Angular drag co-efficient (WaterControl.Init :118/131). */
+	/** Angular drag co-efficient. */
 	angularDrag: number;
 	/**
-	 * Tide-only: offset delta as a function of accumulated sim seconds (the
-	 * b2TideController stepTracker). null for wave. WaterSystem supplies the
-	 * closed-form closure so the math has one home for BOTH engines.
+	 * Tide-only: offset delta as a function of elapsed sim seconds. null for
+	 * wave. WaterSystem supplies the closure so the math has one home for every
+	 * engine.
 	 */
 	tideFunc: ((t: number) => number) | null;
 	/** Tide-only: normal.x delta as a function of accumulated sim seconds. null for wave. */

@@ -96,9 +96,7 @@ export class b2Fixture
 		var fixtureA:b2Fixture = null!;
 		var fixtureB:b2Fixture = null!;
 		this.m_filter = filter.Copy();
-		// NOTE: the decompiled IB3 source has `if(m_body) return;` here, an
-		// inverted-guard decompiler artifact (it would null-deref below and never
-		// re-filter). Corrected to match SetSensor above and upstream Box2D.
+		// Nothing to re-filter until the fixture is attached to a body.
 		if(this.m_body == null){
 			return;
 		}

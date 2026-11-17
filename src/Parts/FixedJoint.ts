@@ -5,7 +5,7 @@ import { TRIGGER_DESTROY } from "./partDefaults"
 import { ShapePart } from "./ShapePart"
 
 export class FixedJoint extends JointPart {
-  // --- Runtime trigger state (Jaybit FixedJoint.as:12-16; NOT persisted). ---
+  // --- Runtime trigger state (NOT persisted). ---
   /** Set once ShapePart.CheckFixedJoints built this joint's locked revolute. */
   public triggerInitted: boolean = false;
   /** Set by TRIGGER_DESTROY (DestroyJointPart); guards the destroy-once. */
@@ -27,8 +27,8 @@ export class FixedJoint extends JointPart {
   }
 
   public UnInit(world: b2World): void {
-    // Reset the runtime trigger state BEFORE the isInitted guard (Jaybit
-    // FixedJoint.as:80-91 clears these unconditionally).
+    // Reset the runtime trigger state BEFORE the isInitted guard (it must be
+    // cleared even for a joint that never initted).
     this.isTriggered = false;
     this.triggerInitted = false;
     this.isDestroyed = false;
@@ -40,23 +40,20 @@ export class FixedJoint extends JointPart {
   /**
    * A fixed joint with a non-empty triggerList is "triggered": it gets its own
    * bodies plus a limit-locked b2RevoluteJoint instead of a body weld, so
-   * TRIGGER_DESTROY can break it (Jaybit FixedJoint.as:56-59; the decompiled
-   * regexp renders as `new RegExp("/, /","g")` — the intent is "non-empty
-   * ignoring commas/spaces", matching the playButton source check's
-   * replace(/[, ]/g,"")).
+   * TRIGGER_DESTROY can break it. "Non-empty" ignores commas and spaces, like
+   * the trigger-source check in triggers.ts.
    */
   public IsTriggered(): boolean {
     return this.triggerList.replace(/[, ]/g, "") != "";
   }
 
-  /** Store the locked b2RevoluteJoint CheckFixedJoints built (FixedJoint.as:76-79). */
+  /** Store the locked b2RevoluteJoint CheckFixedJoints built. */
   public MakeStiffFixedJoint(joint: b2Joint): void {
     this.m_joint = joint;
   }
 
   /**
-   * Only DESTROY is meaningful, add-path only, once (guarded by isDestroyed) —
-   * Jaybit FixedJoint.as:42-49.
+   * Only DESTROY is meaningful, add-path only, once (guarded by isDestroyed).
    */
   public DoTriggerAction(action: number, world: b2World | null = null, isAdd: boolean = true): boolean {
     if (action == TRIGGER_DESTROY && !this.isDestroyed && isAdd && world) {

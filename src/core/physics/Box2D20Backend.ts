@@ -6,7 +6,8 @@
 // same fixtures/userData). Near-zero overhead. This is the ONLY backend wired
 // in P1.5b-1; engines 1/2 land in later sub-phases.
 
-import { b2AABB, b2BuoyancyController, b2ContactListener, b2Segment, b2TideController, b2Vec2, b2WaveController, b2World } from "../../Box2D";
+import { b2AABB, b2ContactListener, b2Controller, b2Segment, b2Vec2, b2World } from "../../Box2D";
+import type { b2ControllerEdge, b2TimeStep } from "../../Box2D";
 import type { b2Body, b2BodyDef, b2JointDef, b2Joint, b2MassData, b2Shape, b2ShapeDef, b2XForm } from "../../Box2D";
 import { ContactFilter } from "../../Game/ContactFilter";
 import type {
@@ -20,10 +21,73 @@ import type {
 	WaterSurfaceReadback,
 	WorldDef,
 } from "./PhysicsBackend";
-import { impulseToSpeed, WATER_TYPE_WAVE } from "./PhysicsBackend";
+import { impulseToSpeed } from "./PhysicsBackend";
+import { addSubmersion, applyFluidLoads, FluidSurface, type FluidBody, type Submersion } from "./fluid";
 
-/** The engine-0 water controllers (a tide or a wave; both extend b2BuoyancyController). */
-type WaterController20 = b2BuoyancyController | b2WaveController;
+/**
+ * Engine-0 water controller: drives a FluidSurface and applies its loads to
+ * every attached body from inside b2World.Solve (via the controller hook).
+ * Per-shape submerged area comes from b2Shape.ComputeSubmergedArea; a shape
+ * whose userData carries a falsy isBuoyant flag (part.buoyant = false) is
+ * ignored.
+ */
+class WaterController20 extends b2Controller {
+	readonly surface: FluidSurface;
+
+	constructor(def: WaterControllerDef) {
+		super();
+		this.surface = new FluidSurface(def);
+	}
+
+	public Step(step: b2TimeStep): void {
+		this.surface.advance(step.dt);
+		if (!this.m_bodyList) return;
+		const g = this.m_world!.m_gravity;
+		const waveTrain = this.surface.isWaveTrain;
+		for (let edge: b2ControllerEdge | null = this.m_bodyList; edge; edge = edge.nextBody) {
+			const body = edge.body!;
+			const x = body.GetPosition().x;
+			if (this.surface.isDisturbedAt(x)) body.WakeUp();
+			// A still wave-train surface is a function of position only, so a
+			// sleeping body there can be left alone. A tidal surface moves, so
+			// sleeping bodies are still processed (the applied force wakes them).
+			else if (waveTrain && body.IsSleeping()) continue;
+			const plane = this.surface.planeAt(x);
+			const normal = new b2Vec2(plane.nx, plane.ny);
+			const xf = body.GetXForm();
+			const total: Submersion = { area: 0, cx: 0, cy: 0 };
+			const centroid = new b2Vec2();
+			for (let shape = body.GetShapeList(); shape; shape = shape.GetNext()) {
+				const ud = shape.GetUserData();
+				if (ud && !ud.isBuoyant) continue;
+				const area = shape.ComputeSubmergedArea(normal, plane.offset, xf, centroid);
+				if (area > 0) addSubmersion(total, area, centroid.x, centroid.y);
+			}
+			applyFluidLoads(fluidBody20(body), total, this.surface.def, g.x, g.y);
+		}
+	}
+}
+
+/**
+ * FluidBody view of a 2.0.2 body. The point velocity is computed here rather
+ * than with b2Body.GetLinearVelocityFromWorldPoint, which carries the upstream
+ * 2.0.2 sign/component typo that the legacy contact code depends on.
+ */
+function fluidBody20(body: b2Body): FluidBody {
+	return {
+		applyForce: (fx, fy, px, py) => body.ApplyForce(new b2Vec2(fx, fy), new b2Vec2(px, py)),
+		applyTorque: (t) => body.ApplyTorque(t),
+		pointVelocity: (px, py) => {
+			const v = body.GetLinearVelocity();
+			const w = body.GetAngularVelocity();
+			const c = body.GetWorldCenter();
+			return { x: v.x - w * (py - c.y), y: v.y + w * (px - c.x) };
+		},
+		mass: () => body.GetMass(),
+		inertia: () => body.GetInertia(),
+		angularVelocity: () => body.GetAngularVelocity(),
+	};
+}
 
 export class Box2D20Backend implements PhysicsBackend<b2World, b2Body, b2Shape, b2Joint> {
 	createWorld(def: WorldDef): b2World {
@@ -211,35 +275,9 @@ export class Box2D20Backend implements PhysicsBackend<b2World, b2Body, b2Shape, 
 		world.SetContactListener(listener);
 	}
 
-	// --- water / buoyancy (verbatim move of the pre-seam WaterSystem.init body:
-	//     the src/Box2D controllers, built EXACTLY as before so engine-0 water is
-	//     behaviour-identical; the tide/wave surface math + density scale arrive
-	//     pre-computed on the def) ---
+	// --- water / buoyancy ---
 	createWaterController(world: b2World, def: WaterControllerDef): WaterController20 {
-		let controller: WaterController20;
-		if (def.type === WATER_TYPE_WAVE) {
-			const wave = new b2WaveController();
-			wave.useDensity = true;
-			wave.density = def.density;
-			wave.normal.Set(0, -1);
-			wave.offset = def.surfaceOffset;
-			wave.linearDrag = def.linearDrag;
-			wave.angularDrag = def.angularDrag;
-			// WaterControl.Init :132 — the fixed continuous generator.
-			wave.ContinuousWaves(0, 0, 1, 5, 0.1, 0, "sin");
-			controller = wave;
-		} else {
-			const tide = new b2TideController();
-			tide.useDensity = true;
-			tide.density = def.density;
-			tide.normal.Set(0, -1);
-			tide.offset = def.surfaceOffset;
-			tide.linearDrag = def.linearDrag;
-			tide.angularDrag = def.angularDrag;
-			tide.tideFunc = def.tideFunc;
-			tide.normalXFunc = def.normalXFunc;
-			controller = tide;
-		}
+		const controller = new WaterController20(def);
 		world.AddController(controller);
 		return controller;
 	}
@@ -249,16 +287,7 @@ export class Box2D20Backend implements PhysicsBackend<b2World, b2Body, b2Shape, 
 	}
 
 	waterSurface(controller: WaterController20): WaterSurfaceReadback {
-		const waves =
-			controller instanceof b2WaveController
-				? controller.waves.map((w) => ({
-						x: w.position.x,
-						amplitude: w.amplitude,
-						width: w.width,
-						fn: (w.waveFunc === Math.cos ? "cos" : "sin") as "sin" | "cos",
-					}))
-				: [];
-		return { offset: controller.offset, normalX: controller.normal.x, waves };
+		return controller.surface.readback();
 	}
 }
 

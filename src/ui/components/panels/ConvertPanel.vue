@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Convert window — a port of the Jaybit ConvertWindow / ControllerMainMenu
+// Convert window — a port of the ConvertWindow / ControllerMainMenu
 // code<->file conversion (serialization-compat §4). Two directions, both of which
 // are literally the core's base64 one-liners (no re-encode, no decode of the body):
 //
@@ -193,6 +193,6 @@ function copyOut(): void {
 }
 
 .close-btn {
-	width: 80px;
+	min-width: 80px;
 }
 </style>

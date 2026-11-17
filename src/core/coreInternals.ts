@@ -46,7 +46,7 @@ export interface HistorySnapshot {
 
 /**
  * First-click state of the two-click PRISMATIC-joint gesture (ControllerGame
- * MaybeStartCreatingPrismaticJoint :6844 sets jointPart + firstClickX/Y, then
+ * MaybeStartCreatingPrismaticJoint sets jointPart + firstClickX/Y, then
  * actionStep 1 waits for the second click). null when no prismatic is
  * mid-construction. Holds a live ShapePart ref for part1 and the axis-start
  * world point. `finishPrismaticJoint` consumes it. Cleared on tool change /
@@ -63,7 +63,7 @@ export interface PendingPrismatic {
  * FINALIZING_JOINT, :6776-6785 / :6830-6837 / :6873-6881). When more shapes
  * overlap the click than a joint (2) / thruster (1) needs, the legacy enters a
  * cycle: each subsequent CLICK advances which candidate pair (or single, for
- * thrusters/prismatic-step-1) is highlighted (:2435-2473); a finalize commits
+ * thrusters/prismatic-step-1) is highlighted; a finalize commits
  * the current pick. Holds the candidate list + the current index pair + what is
  * being built. Highlighted parts carry highlightForJoint (drawn by Draw).
  */
@@ -98,6 +98,11 @@ export interface CoreInternals {
 	applyTutorialDialog(action: DialogAction | null): void;
 
 	// --- Cross-cutting mutable session fields ---
+	// Last known canvas size in CSS px, pushed from the UI via the `setViewport`
+	// command. Transient (not part of GameState, undo, or serialization); read at
+	// session setup to scale the default camera zoom to the viewport
+	// (cameraOps.applyViewportZoom). Defaults to the legacy 800x600 reference.
+	viewport: { w: number; h: number };
 	nextId: number;
 	defaultRed: number;
 	defaultGreen: number;

@@ -25,9 +25,9 @@ import { containingPieceIndex } from "./polygonBoolean";
 import type { Vec2 } from "./polygonBoolean";
 import { triggerDirectionSwitch } from "./triggers";
 
-/** Current move anchor of a Part in world units, matching what each type's Move() sets. */
+/** Current move anchor of a Part in world units, matching what each type's Move sets. */
 export function currentXY(part: Part): { x: number; y: number } {
-	// Return the value each part type's Move() sets, so the play->reset restore
+	// Return the value each part type's Move sets, so the play->reset restore
 	// (handleReset: snap.part.Move(snap.x, snap.y)) is a no-op relative to the
 	// pre-play position. JointPart.Move sets anchorX/anchorY; Thrusters.Move sets
 	// centerX/centerY (Thrusters extends Part, NOT ShapePart, so check it before
@@ -64,7 +64,7 @@ export function selectionCentroid(parts: Part[]): { x: number; y: number } {
 /**
  * Rotate a part about (cx,cy) by `delta` radians, moving its anchor and (for
  * shapes/thrusters) advancing its own orientation. Incremental form of
- * ControllerGame's RotateAround path (MouseDrag :1533) — rotation composes
+ * ControllerGame's RotateAround path — rotation composes
  * additively, so feeding the per-move delta equals the original's
  * `newAngle - initAngle`.
  */
@@ -95,7 +95,7 @@ export function rotatePartAbout(p: Part, cx: number, cy: number, delta: number):
 }
 
 /**
- * The resize/mirror pivot anchor of a Part (ControllerGame.scaleButton :3980
+ * The resize/mirror pivot anchor of a Part (ControllerGame.scaleButton
  * & mirror* :3495): JointPart → (anchorX,anchorY); TextPart → centre
  * (x+w/2, y+h/2); Thrusters → (centerX,centerY); ShapePart → (centerX,centerY).
  */
@@ -110,7 +110,7 @@ export function resizeAnchor(part: Part): { x: number; y: number } {
 /**
  * Captured on `resizeStart`: the pivot (selectedParts[0]'s anchor), the whole
  * attached cluster (GetAttachedParts union), each part's dragOff from the pivot,
- * and each part's PrepareForResizing() snapshot. `resizeParts` applies the TOTAL
+ * and each part's PrepareForResizing snapshot. `resizeParts` applies the TOTAL
  * from-baseline factor against this; `resizeEnd` clears it. Holds live Part
  * references (persist across pushHistory, which only clones into the undo stack).
  */
@@ -123,11 +123,11 @@ export interface ResizeGesture {
 }
 
 /**
- * resizeStart — ControllerGame.scaleButton() (:3975-4021). Pivot = the FIRST
- * selected part's anchor (:3980-3991), captured ONCE. The dragging set is the
- * union of every selected part's GetAttachedParts() — the whole connected
- * cluster (:3994-3997). Per part we record dragOff = anchor − pivot (:3998-4010)
- * and snapshot its immutable baseline via PrepareForResizing() (:4011).
+ * resizeStart — ControllerGame.scaleButton. Pivot = the FIRST
+ * selected part's anchor, captured ONCE. The dragging set is the
+ * union of every selected part's GetAttachedParts — the whole connected
+ * cluster. Per part we record dragOff = anchor − pivot
+ * and snapshot its immutable baseline via PrepareForResizing.
  */
 export function beginResizeGesture(selected: Part[]): ResizeGesture {
 	const pivot = resizeAnchor(selected[0]);
@@ -160,16 +160,16 @@ export function beginResizeGesture(selected: Part[]): ResizeGesture {
 }
 
 /**
- * resizeApply — the RESIZING_SHAPES branch of MouseDrag (:1553-1665). `sf` is
+ * resizeApply — the RESIZING_SHAPES branch of MouseDrag. `sf` is
  * the TOTAL from-baseline scale factor (already mapped from the mouse delta by
  * the caller, :1555-1562). We clamp it against every part's init* baseline so
- * no shape leaves its legal size range (:1564-1620), then set geometry =
+ * no shape leaves its legal size range, then set geometry =
  * baseline × sf and reposition each part so anchor = pivot + dragOff × sf
- * (:1621-1663). Geometry is derived from the init* snapshot, NOT live geometry.
+ *. Geometry is derived from the init* snapshot, NOT live geometry.
  */
 export function applyResizeGesture(g: ResizeGesture, scaleFactor: number): void {
 	let sf = scaleFactor;
-	// Clamp pass (:1564-1620) — verbatim per part type against the init* baseline.
+	// Clamp pass — verbatim per part type against the init* baseline.
 	for (const p of g.parts) {
 		if (p instanceof Circle) {
 			if (p.initRadius * sf > Circle.MAX_RADIUS) sf = Circle.MAX_RADIUS / p.initRadius;
@@ -190,7 +190,7 @@ export function applyResizeGesture(g: ResizeGesture, scaleFactor: number): void 
 			if (length3 * sf > Triangle.MAX_SIDE_LENGTH) sf = Triangle.MAX_SIDE_LENGTH / length3;
 			if (length3 * sf < Triangle.MIN_SIDE_LENGTH) sf = Triangle.MIN_SIDE_LENGTH / length3;
 		} else if (p instanceof Polygon) {
-			// Clamp every edge to Polygon's legal side range (PolygonPart.as:219-247).
+			// Clamp every edge to Polygon's legal side range.
 			const iv = p.initVertices;
 			for (let k = 0; k < iv.length; k++) {
 				const a = iv[k];
@@ -205,7 +205,7 @@ export function applyResizeGesture(g: ResizeGesture, scaleFactor: number): void 
 		}
 	}
 
-	// Apply pass (:1621-1663) — verbatim.
+	// Apply pass — verbatim.
 	for (const p of g.parts) {
 		const nx = g.pivotX + p.dragXOff * sf;
 		const ny = g.pivotY + p.dragYOff * sf;
@@ -262,8 +262,8 @@ export function applyResizeGesture(g: ResizeGesture, scaleFactor: number): void 
 
 /**
  * HORIZONTAL mirror swaps a shape's rotation-direction trigger actions
- * (CW<->CCW via TriggerDirectionSwitch, jaybit mirrorHorizontal :3798-3865);
- * vertical mirror copies the actions unchanged (:1443-1508). Applied to the
+ * (CW<->CCW via TriggerDirectionSwitch, mirrorHorizontal);
+ * vertical mirror copies the actions unchanged. Applied to the
  * Circle/Rectangle/Triangle clones only — Cannon is not a trigger source.
  */
 function mirrorTriggerActions(clone: ShapePart, horizontal: boolean): void {
@@ -273,15 +273,15 @@ function mirrorTriggerActions(clone: ShapePart, horizontal: boolean): void {
 }
 
 /**
- * mirrorParts — faithful port of ControllerGame.mirrorHorizontal (:3489-3730)
- * and mirrorVertical (:3732-3973), which are structurally identical and differ
+ * mirrorParts — faithful port of ControllerGame.mirrorHorizontal
+ * and mirrorVertical, which are structurally identical and differ
  * only in the reflected axis. `h` = true for horizontal (reflect X about centerX,
  * angle → π − a), false for vertical (reflect Y about centerY, angle → 2π − a).
  *
  * Pass 1 clones each SELECTED shape and records a partMapping parallel to the
  * ORIGINAL selection (the clone for shapes, -1 for joints/thrusters/text).
  * Pass 2 rebinds each selected joint/thruster via the mapping; a joint/thruster
- * whose target is not in the selection is dropped (:3625-3641).
+ * whose target is not in the selection is dropped.
  *
  * Returns the mirrored clones (no ids assigned); GameCore finalizes — fresh
  * ids, append, select (its DEVIATION: no legacy PASTE mouse-drag, :3692-3722 —
@@ -291,14 +291,14 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 	const newParts: Part[] = [];
 	// Parallel to selectedParts: the clone for a shape/text, or -1 for the
 	// entries Pass 2 rebinds against (joints, thrusters). Note the legacy pushes
-	// the TextPart CLONE into newParts but records -1 in the mapping (:3591-3608).
+	// the TextPart CLONE into newParts but records -1 in the mapping.
 	const partMapping: (ShapePart | -1)[] = [];
 
 	// --- Pass 1: shapes + text ---
 	for (const sp of selectedParts) {
 		if (sp instanceof Bomb) {
 			// Bomb BEFORE the Circle branch (Bomb extends Circle) — the clone must
-			// stay a Bomb. MakeCopy carries every bomb + Jaybit field; only the
+			// stay a Bomb. MakeCopy carries every bomb + field; only the
 			// mirrored position/angle differ (same maths as the Circle branch).
 			const b = sp.MakeCopy() as Bomb;
 			b.Move(h ? centerX - (sp.centerX - centerX) : sp.centerX, h ? sp.centerY : centerY - (sp.centerY - centerY));
@@ -321,10 +321,10 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			c.outline = sp.outline;
 			c.terrain = sp.terrain;
 			c.undragable = sp.undragable;
-			// Jaybit mirror fix: material/collision-layer/trigger fields propagate
-			// to the mirrored clone (centralized in ShapePart.CopyJaybitFieldsTo —
+			// mirror fix: material/collision-layer/trigger fields propagate
+			// to the mirrored clone (centralized in ShapePart.CopyExtendedFieldsTo —
 			// CE-mirrored parts silently reset any field not copied explicitly).
-			sp.CopyJaybitFieldsTo(c);
+			sp.CopyExtendedFieldsTo(c);
 			mirrorTriggerActions(c, h);
 			newParts.push(c);
 			partMapping.push(c);
@@ -343,7 +343,7 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			r.outline = sp.outline;
 			r.terrain = sp.terrain;
 			r.undragable = sp.undragable;
-			sp.CopyJaybitFieldsTo(r); // Jaybit mirror fix (see Circle above)
+			sp.CopyExtendedFieldsTo(r); // mirror fix (see Circle above)
 			mirrorTriggerActions(r, h);
 			newParts.push(r);
 			partMapping.push(r);
@@ -376,7 +376,7 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			t.outline = sp.outline;
 			t.terrain = sp.terrain;
 			t.undragable = sp.undragable;
-			sp.CopyJaybitFieldsTo(t); // Jaybit mirror fix (see Circle above)
+			sp.CopyExtendedFieldsTo(t); // mirror fix (see Circle above)
 			mirrorTriggerActions(t, h);
 			newParts.push(t);
 			partMapping.push(t);
@@ -398,7 +398,7 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			pg.outline = sp.outline;
 			pg.terrain = sp.terrain;
 			pg.undragable = sp.undragable;
-			sp.CopyJaybitFieldsTo(pg); // Jaybit mirror fix (see Circle above)
+			sp.CopyExtendedFieldsTo(pg); // mirror fix (see Circle above)
 			mirrorTriggerActions(pg, h);
 			newParts.push(pg);
 			partMapping.push(pg);
@@ -420,7 +420,7 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			ca.fireKey = sp.fireKey;
 			ca.strength = sp.strength;
 			ca.triggerList = sp.triggerList;
-			sp.CopyJaybitFieldsTo(ca); // Jaybit mirror fix (see Circle above)
+			sp.CopyExtendedFieldsTo(ca); // mirror fix (see Circle above)
 			newParts.push(ca);
 			partMapping.push(ca);
 		} else if (sp instanceof TextPart) {
@@ -435,7 +435,7 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			te.inFront = sp.inFront;
 			te.scaleWithZoom = sp.scaleWithZoom;
 			te.displayKey = sp.displayKey;
-			// Jaybit mirror fix: the data-only trigger listen list propagates.
+			// mirror fix: the data-only trigger listen list propagates.
 			te.triggerList = sp.triggerList;
 			newParts.push(te);
 			partMapping.push(-1);
@@ -468,7 +468,7 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			const fj = h
 				? new FixedJoint(p1, p2, centerX - (sp.anchorX - centerX), sp.anchorY)
 				: new FixedJoint(p1, p2, sp.anchorX, centerY - (sp.anchorY - centerY));
-			// Jaybit mirror fix: the data-only trigger listen list propagates.
+			// mirror fix: the data-only trigger listen list propagates.
 			fj.triggerList = sp.triggerList;
 			newParts.push(fj);
 		} else if (sp instanceof RevoluteJoint) {
@@ -488,7 +488,7 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			rj.isStiff = sp.isStiff;
 			rj.autoCW = sp.autoCCW;
 			rj.autoCCW = sp.autoCW;
-			// Jaybit mirror fix: the data-only trigger listen list propagates.
+			// mirror fix: the data-only trigger listen list propagates.
 			rj.triggerList = sp.triggerList;
 			newParts.push(rj);
 		} else if (sp instanceof PrismaticJoint) {
@@ -516,7 +516,7 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			pj.opacity = sp.opacity;
 			pj.outline = sp.outline;
 			pj.collide = sp.collide;
-			// Jaybit mirror fix: the piston's collision layers + subColl (+ the
+			// mirror fix: the piston's collision layers + subColl (+ the
 			// data-only trigger list) propagate to the mirrored clone.
 			pj.collA = sp.collA;
 			pj.collB = sp.collB;
@@ -535,7 +535,7 @@ export function buildMirroredParts(selectedParts: Part[], centerX: number, cente
 			th.strength = sp.strength;
 			th.thrustKey = sp.thrustKey;
 			th.autoOn = sp.autoOn;
-			// Jaybit mirror fix: the data-only trigger listen list propagates.
+			// mirror fix: the data-only trigger listen list propagates.
 			th.triggerList = sp.triggerList;
 			newParts.push(th);
 		}
@@ -556,7 +556,7 @@ const SUBTRACT_CIRCLE_SEGMENTS = 24;
 /**
  * The WORLD-space outline ring of a shape for boolean geometry, or null when
  * the part isn't a meaningful subtraction operand. Rectangle/Triangle expose
- * angle-applied world vertices via GetVertices(); a (possibly curved/concave)
+ * angle-applied world vertices via GetVertices; a (possibly curved/concave)
  * Polygon uses its dense tessellated ring; a Circle is sampled as a regular
  * N-gon. Cannon and Bomb (a Circle subclass carrying explosive behaviour, not
  * plain geometry) are excluded.
@@ -585,8 +585,8 @@ export function shapeWorldRing(part: ShapePart): Vec2[] | null {
  * Build a result Polygon (world-space baseline, angle 0) for one piece of a
  * subtraction, carrying over the target shape's material + appearance
  * (mirrors Polygon.MakeCopy): density/friction/restitution, colour/opacity,
- * outlines, collision flags, and the IB3 superset fields (via
- * CopyJaybitFieldsTo). The id is assigned by the caller.
+ * outlines, collision flags, and the extended fields (via
+ * CopyExtendedFieldsTo). The id is assigned by the caller.
  */
 export function buildSubtractPolygon(ring: Vec2[], targetPart: ShapePart): Polygon {
 	const poly = new Polygon(
@@ -605,9 +605,9 @@ export function buildSubtractPolygon(ring: Vec2[], targetPart: ShapePart): Polyg
 	poly.undragable = targetPart.undragable;
 	poly.isCameraFocus = targetPart.isCameraFocus;
 	// friction/restitution, collision layers A-D + subColl, triggers, buoyant,
-	// fixedRotation, and the IB3 superset fields (graphicType/borderOpacity/
+	// fixedRotation, and the extended fields (graphicType/borderOpacity/
 	// locked/visualInSim/scaleToZoom).
-	targetPart.CopyJaybitFieldsTo(poly);
+	targetPart.CopyExtendedFieldsTo(poly);
 	return poly;
 }
 

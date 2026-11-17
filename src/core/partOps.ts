@@ -90,12 +90,12 @@ export function snapshotOf(part: Part): PartSnapshot {
 			subColl: part.subColl,
 			cameraFocus: part.isCameraFocus,
 			fixate: part.isStatic, // "Fixate" == Part.isStatic
-			fixedRotation: part.fixedRotation, // IB3 ShapePart.fixedRotation
+			fixedRotation: part.fixedRotation, // ShapePart.fixedRotation
 			outline: part.outline,
 			outlineBehind: part.terrain, // "Outlines Behind" == terrain
 			undragable: part.undragable,
-			locked: part.locked, // IB3 superset: editor lock (pins the part)
-			borderOpacity: part.borderOpacity, // IB3 superset: outline opacity 0..255
+			locked: part.locked, // Editor lock (pins the part)
+			borderOpacity: part.borderOpacity, // Outline opacity 0..255
 			// Trigger SOURCE fields (two symmetric slots) — read uniformly so the
 			// group-edit UI can compute [varies] without touching live parts.
 			triggerName: part.triggerName,
@@ -139,7 +139,7 @@ export function snapshotOf(part: Part): PartSnapshot {
 			snap.triggerList = part.triggerList;
 		}
 		if (part instanceof Bomb) {
-			// Bomb fields (IB3 Bomb.as:32-54); radius came from the Circle branch.
+			// Bomb fields; radius came from the Circle branch.
 			snap.strength = part.strength;
 			snap.blastRadius = part.blastRadius;
 			snap.bombDelay = part.delay;
@@ -181,8 +181,8 @@ export function snapshotOf(part: Part): PartSnapshot {
 			enableKeyCW: part.enableKeyCW,
 			enableKeyCCW: part.enableKeyCCW,
 			stiff: part.isStiff,
-			visualInSim: part.visualInSim, // IB3 superset (no revolute sim graphic, but round-trips)
-			scaleToZoom: part.scaleToZoom, // IB3 superset: marker scales with zoom
+			visualInSim: part.visualInSim, // (no revolute sim graphic, but round-trips)
+			scaleToZoom: part.scaleToZoom, // Marker scales with zoom
 			// Rotating joint is a trigger TARGET (a triggerList drives/destroys it).
 			triggerList: part.triggerList,
 		};
@@ -239,8 +239,8 @@ export function snapshotOf(part: Part): PartSnapshot {
 			collD: part.collD,
 			subColl: part.subColl,
 			outline: part.outline,
-			visualInSim: part.visualInSim, // IB3 superset: hide the shaft during sim
-			scaleToZoom: part.scaleToZoom, // IB3 superset: shaft scales with zoom
+			visualInSim: part.visualInSim, // Hide the shaft during sim
+			scaleToZoom: part.scaleToZoom, // Shaft scales with zoom
 			// Sliding joint is a trigger TARGET too.
 			triggerList: part.triggerList,
 		};
@@ -260,9 +260,9 @@ export function snapshotOf(part: Part): PartSnapshot {
 			strength: part.strength,
 			thrustKey: part.thrustKey,
 			autoOn: part.autoOn,
-			enableKey: part.enableKey, // IB3 Thrusters.enableKey
-			visualInSim: part.visualInSim, // IB3 superset
-			scaleToZoom: part.scaleToZoom, // IB3 superset: marker scales with zoom
+			enableKey: part.enableKey, // Thrusters.enableKey
+			visualInSim: part.visualInSim, // extended field
+			scaleToZoom: part.scaleToZoom, // Marker scales with zoom
 			// Thrusters are a trigger TARGET (thrust while a named trigger touches).
 			triggerList: part.triggerList,
 		};
@@ -286,8 +286,8 @@ export function snapshotOf(part: Part): PartSnapshot {
 			displayKey: part.displayKey,
 			alwaysVisible: part.alwaysVisible,
 			scaleWithZoom: part.scaleWithZoom,
-			angle: part.angle, // IB3 TextPart.angle (radians)
-			visibleOnStart: part.visibleOnStart, // IB3 TextPart.visibleOnStart
+			angle: part.angle, // TextPart.angle (radians)
+			visibleOnStart: part.visibleOnStart, // TextPart.visibleOnStart
 			// Text parts are a trigger TARGET (display while a named trigger touches).
 			triggerList: part.triggerList,
 		};
@@ -358,7 +358,7 @@ export function defaultPolyHandle(verts: { x: number; y: number }[], i: number):
  * a no-overlap / interior-hole / degenerate result leaves the target
  * unchanged (warn). The new Polygon inherits the target's material +
  * appearance (density/friction/restitution, colour/opacity, outlines,
- * collision flags, and the IB3 superset fields via CopyJaybitFieldsTo) and
+ * collision flags, and the extended fields via CopyExtendedFieldsTo) and
  * takes the target's slot in the parts array (z-order preserved).
  */
 export function handleSubtractShapes(core: CoreInternals, targetId: number, subtrahendIds: number[]): void {
@@ -496,7 +496,7 @@ export function handleSubtractShapes(core: CoreInternals, targetId: number, subt
 // fields (resizeGesture), history and state rebuilds.
 
 /**
- * resizeStart — ControllerGame.scaleButton() (:3975-4021). The geometry
+ * resizeStart — ControllerGame.scaleButton. The geometry
  * (pivot, attached cluster, dragOffs, PrepareForResizing baselines) is
  * captured by geometryEdit.beginResizeGesture.
  */
@@ -511,7 +511,7 @@ export function handleResizeStart(core: CoreInternals, partIds: number[]): void 
 }
 
 /**
- * resizeApply — the RESIZING_SHAPES branch of MouseDrag (:1553-1665). `sf` is
+ * resizeApply — the RESIZING_SHAPES branch of MouseDrag. `sf` is
  * the TOTAL from-baseline scale factor (already mapped from the mouse delta by
  * the caller, :1555-1562). The clamp + apply passes against each part's init*
  * baseline live in geometryEdit.applyResizeGesture.
@@ -532,7 +532,7 @@ export function handleResizeApply(core: CoreInternals, scaleFactor: number): voi
 }
 
 /**
- * resizeEnd — commit-on-up (:2070-2078). The legacy pushed a ResizeShapesAction
+ * resizeEnd — commit-on-up. The legacy pushed a ResizeShapesAction
  * for undo and re-ran CheckIfPartsFit. The port's undo is snapshot-based
  * (resizeStart already pushed history capturing the pre-resize state), so we
  * only run the fit-check equivalent (syncChallenge → checkIfPartsFit) and clear
@@ -546,13 +546,13 @@ export function handleResizeEnd(core: CoreInternals): void {
 }
 
 /**
- * mirrorParts — faithful port of ControllerGame.mirrorHorizontal (:3489-3730)
- * and mirrorVertical (:3732-3973). The two-pass clone/rebind geometry lives
+ * mirrorParts — faithful port of ControllerGame.mirrorHorizontal
+ * and mirrorVertical. The two-pass clone/rebind geometry lives
  * in geometryEdit.buildMirroredParts; this handler resolves the selection,
  * picks the pivot (the FIRST selected part's anchor) and finalizes the clones.
  *
  * DEVIATION: the legacy finishes by starting a PASTE mouse-drag of the clones
- * (:3692-3722). The port has no paste-drag; we place the clones at their
+ *. The port has no paste-drag; we place the clones at their
  * mirrored positions, append them with fresh ids, and select them.
  */
 export function handleMirror(core: CoreInternals, partIds: number[], axis: "horizontal" | "vertical"): void {
@@ -588,7 +588,7 @@ export function handleMirror(core: CoreInternals, partIds: number[], axis: "hori
 /**
  * Every ShapePart whose geometry contains (x,y), topmost first. Used by the
  * joint / thruster creation flows (ControllerGame iterates allParts back to
- * front collecting InsideShape hits — MaybeCreateJoint :6747).
+ * front collecting InsideShape hits — MaybeCreateJoint).
  */
 export function shapesAt(core: CoreInternals, x: number, y: number): ShapePart[] {
 	const hits: ShapePart[] = [];
@@ -596,8 +596,8 @@ export function shapesAt(core: CoreInternals, x: number, y: number): ShapePart[]
 	for (let i = core.state.parts.length - 1; i >= 0; i--) {
 		const p = core.state.parts[i];
 		// Legacy candidate filter: only EDITABLE + ENABLED shapes are joint /
-		// thruster attachment candidates (ControllerGame MaybeCreateJoint :6743 /
-		// MaybeCreateThrusters :6804 / MaybeStartCreatingPrismaticJoint :6856).
+		// thruster attachment candidates (ControllerGame MaybeCreateJoint /
+		// MaybeCreateThrusters / MaybeStartCreatingPrismaticJoint).
 		// This excludes non-editable terrain and disabled shapes.
 		if (p instanceof ShapePart && p.isEditable && p.isEnabled && p.InsideShape(x, y, scale)) hits.push(p);
 	}
@@ -606,7 +606,7 @@ export function shapesAt(core: CoreInternals, x: number, y: number): ShapePart[]
 
 /**
  * The nearest EDITABLE shape's centre to (x,y), if within 12/scale world units;
- * else null. Faithful port of ControllerGame.FindPartToSnapTo (:6939-6962):
+ * else null. Faithful port of ControllerGame.FindPartToSnapTo:
  * scans every ShapePart (excluding an optional part), keeps the closest by
  * centre distance, returns it only when inside DIST_THRESHHOLD = 12/physScale.
  */
@@ -628,8 +628,8 @@ export function findPartToSnapTo(core: CoreInternals, x: number, y: number, excl
 
 /**
  * Apply snap-to-center to a joint/thruster click point when the snapToCenter
- * view flag is on (ControllerGame MaybeCreateJoint :6737-6740 /
- * MaybeCreateThrusters :6798-6801 / MaybeStart/FinishCreatingPrismaticJoint
+ * view flag is on (ControllerGame MaybeCreateJoint /
+ * MaybeCreateThrusters / MaybeStart/FinishCreatingPrismaticJoint
  * :6850/:6890): if the nearest editable shape's centre is within 12/scale, the
  * point snaps to that centre. Returns the (possibly snapped) point.
  */
@@ -658,26 +658,26 @@ export function buildDraggedShape(core: CoreInternals,
 ): Part | null {
 	switch (kind) {
 		case "circle": {
-			// Press sets the CENTRE, drag sets the radius (ControllerGame :2196).
+			// Press sets the CENTRE, drag sets the radius.
 			const radius = Util.GetDist(x1, y1, x2, y2);
 			if (radius <= 0) return null;
-			// Circle(x, y, rad) clamps rad to [MIN_RADIUS, MAX_RADIUS] (:2204).
+			// Circle(x, y, rad) clamps rad to [MIN_RADIUS, MAX_RADIUS].
 			return new Circle(x1, y1, radius);
 		}
 		case "rect": {
-			// Press/release are opposite corners (ControllerGame :2228). The
+			// Press/release are opposite corners. The
 			// Rectangle ctor clamps |w|,|h| to [MIN_WIDTH, MAX_WIDTH] and keeps the
 			// sign so it can be dragged in any direction.
 			if (x2 === x1 && y2 === y1) return null;
 			return new Rectangle(x1, y1, x2 - x1, y2 - y1);
 		}
 		case "triangle": {
-			// Faithful port of the original 3-click gesture (ControllerGame :2282).
+			// Faithful port of the original 3-click gesture.
 			// (x1,y1)-(x2,y2) is the BASE edge (already length-clamped by the caller
 			// exactly as the original clamps `secondClick` along the drag angle,
 			// :2295-2316); (x3,y3) is the APEX from the second click. Validate the
 			// same side-length + minimum-angle constraints the original enforces
-			// before building (:2329-2360); reject the gesture otherwise.
+			// before building; reject the gesture otherwise.
 			if (x3 === undefined || y3 === undefined) return null;
 			if ((x3 === x1 && y3 === y1) || (x3 === x2 && y3 === y2)) return null;
 			const sideLen1 = Util.GetDist(x1, y1, x3, y3);
@@ -707,7 +707,7 @@ export function buildDraggedShape(core: CoreInternals,
 			return null;
 		}
 		case "bomb": {
-			// IB3 GameControl.CreateBomb (:5546-5558): press sets the CENTRE, drag
+			// Bomb creation: press sets the CENTRE, drag
 			// sets the radius (like a circle), and the default blast radius derives
 			// from the drawn radius — round(radius * 10, 2dp). The Bomb ctor clamps
 			// radius (Circle range) and blastRadius (0..50).
@@ -732,7 +732,7 @@ export function buildDraggedShape(core: CoreInternals,
 /**
  * Push a freshly-created joint/thruster into the parts graph, select it, revert
  * to the Select tool, play the SFX + fire the tutorial trigger. Shared tail of
- * MaybeCreate* (:6755-6775 / :6820-6829 / :6914-6924). Also clears any pending
+ * MaybeCreate*. Also clears any pending
  * joint gesture state.
  */
 export function commitJoint(core: CoreInternals, joint: Part): void {
@@ -746,7 +746,7 @@ export function commitJoint(core: CoreInternals, joint: Part): void {
 	core.state = {
 		...core.state,
 		parts: [...core.state.parts, joint],
-		// A successful create reverts to Select (ControllerGame :6760/:6770/:6825/:6919).
+		// A successful create reverts to Select.
 		edit: { ...core.state.edit, selection, selectedPart: snapshotOf(joint), tool: "select" },
 	};
 	core.markChanged();
@@ -757,11 +757,11 @@ export function commitJoint(core: CoreInternals, joint: Part): void {
 		// Joint-creation milestones the machines await beyond a bare partCreated
 		// (all cursor-gated, so emitting generously is safe):
 		//   Dumpbot (ControllerDumpbot.Update): a RevoluteJoint (the arm joint) ->
-		//     26 "armJoint" (:179); each FixedJoint of the bucket -> 29/30
-		//     "fixed1"/"fixed2" by count (:220/:224).
-		//   HomeMovies (ControllerHomeMovies.Update :392): the support rect's
+		//     26 "armJoint"; each FixedJoint of the bucket -> 29/30
+		//     "fixed1"/"fixed2" by count.
+		//   HomeMovies: the support rect's
 		//     FixedJoint -> 59 "createdRect".
-		//   NewFeatures (ControllerNewFeatures.Update :305): the 4th connecting
+		//   NewFeatures: the 4th connecting
 		//     FixedJoint -> 85 "partsConnected".
 		if (createdKind === "RevoluteJoint") {
 			core.notifyTutorial({ type: "progress", key: "armJoint" });
@@ -787,7 +787,7 @@ export function finalizeFixedOrRevolute(core: CoreInternals, kind: "fixed" | "re
 
 export function finalizePrismatic(core: CoreInternals, p1: ShapePart, p2: ShapePart, x1: number, y1: number, x2: number, y2: number): void {
 	// PrismaticJoint(p1, p2, axisStart, axisEnd): the ctor derives anchor,
-	// normalized slide axis, and initLength = dist(start,end) (:56-80).
+	// normalized slide axis, and initLength = dist(start,end).
 	commitJoint(core, new PrismaticJoint(p1, p2, x1, y1, x2, y2));
 }
 
@@ -821,9 +821,9 @@ export function beginJointDisambiguation(core: CoreInternals,
 /**
  * Advance the highlighted candidate pick (ControllerGame FINALIZING_JOINT click
  * :2435-2473). For a single-shape gesture (thrusters / prismatic step) it steps
- * i1 through the candidates cyclically (:2441-2448). For a two-shape joint it
+ * i1 through the candidates cyclically. For a two-shape joint it
  * walks all ordered index pairs (i1<i2), wrapping back to (0,1) after the last
- * (:2452-2472). Toggles highlightForJoint accordingly.
+ *. Toggles highlightForJoint accordingly.
  */
 export function cycleJointCandidate(core: CoreInternals): void {
 	const pj = core.pendingJoint;
@@ -853,7 +853,7 @@ export function cycleJointCandidate(core: CoreInternals): void {
 
 /**
  * Commit the currently-highlighted disambiguation pick (ControllerGame
- * FINALIZING_JOINT drag-to-finalize :1667-1765). `x`/`y` is the finalize point
+ * FINALIZING_JOINT drag-to-finalize). `x`/`y` is the finalize point
  * (for prismatic step 2 it is the axis-END; for prismatic step 1 it seeds the
  * pending first-click, awaiting the second click).
  */
@@ -870,7 +870,7 @@ export function finalizePendingJoint(core: CoreInternals, x: number, y: number):
 			finalizeThrusters(core, p1, pj.x, pj.y);
 			return;
 		case "prismatic1": {
-			// Step-1 disambiguation resolved (:1736-1742): record shape #1 + axis
+			// Step-1 disambiguation resolved: record shape #1 + axis
 			// start, then await the second click.
 			for (const c of pj.candidates) c.highlightForJoint = false;
 			core.pendingJoint = null;
@@ -881,7 +881,7 @@ export function finalizePendingJoint(core: CoreInternals, x: number, y: number):
 			return;
 		}
 		case "prismatic2": {
-			// Step-2 disambiguation resolved (:1743-1764): bind shape #2 with the
+			// Step-2 disambiguation resolved: bind shape #2 with the
 			// pending first click as the axis start and (x,y) as the axis end.
 			if (!core.pendingPrismatic) {
 				core.pendingJoint = null;
@@ -924,7 +924,7 @@ export function syncJointGesture(core: CoreInternals): void {
 /**
  * Drop all editable robot parts, keeping the sandbox terrain, and reset the
  * editor to a clean slate. Shared by the newRobot and clearAll commands —
- * a faithful port of ControllerGame.clearButton (:4845): delete every editable
+ * a faithful port of ControllerGame.clearButton: delete every editable
  * ShapePart/TextPart (and their joints/thrusters), leaving the static terrain.
  * Selection -> [], tool -> "select", and the undo/redo history is cleared
  * (a fresh robot has no history). The terrain is rebuilt from the current
@@ -939,7 +939,7 @@ export function clearRobot(core: CoreInternals): void {
 	// Non-editable parts that aren't sandbox terrain (isEditable=false,
 	// isSandbox=false — e.g. a built-in challenge course's parts) are STATIC
 	// TERRAIN, not the user's robot: the legacy clear only deletes
-	// PartIsEditable parts (ControllerGame.clearButton :4848), so keep them.
+	// PartIsEditable parts, so keep them.
 	// The sandbox terrain itself is rebuilt above, so drop the old copies.
 	// Everything else is removed: cascade-detach + drop stale condition refs
 	// like every other part-removal path (the cascade also pulls in any joint/
@@ -975,7 +975,7 @@ export function handleSelect(core: CoreInternals, command: Extract<Command, { ty
 	if (command.additive) {
 		// Additive select TOGGLES membership, faithful to the legacy shift-click:
 		// an already-selected part is REMOVED (Util.RemoveFromArray branch,
-		// ControllerGame :1292-1293), an unselected one is added (:1291). A
+		// ControllerGame), an unselected one is added. A
 		// marquee add (multiple ids) still unions — a shift-marquee never
 		// removes in the legacy (BOX_SELECTING pushes, :2407).
 		const merged = new Set(core.state.edit.selection);
@@ -1035,12 +1035,12 @@ export function handleCreateShape(core: CoreInternals, command: Extract<Command,
 	);
 	// Ignore a zero-length (tiny-click) drag — the original required the
 	// release point to differ from the press point before creating the
-	// shape (circle: radius > 0 :2202; rect: end != start :2223; triangle:
-	// end != start :2288). pushHistory already ran, but with no state
+	// shape (circle: radius > 0 :2202; rect: end != start; triangle:
+	// end != start). pushHistory already ran, but with no state
 	// change undo just restores the identical graph, which is harmless.
 	if (!part) return;
 	// Challenge material limits clamp the new shape's friction/restitution
-	// defaults (Jaybit ShapePart ctor vs ControllerGame.min/maxFriction).
+	// defaults (ShapePart ctor vs ControllerGame.min/maxFriction).
 	clampPartToChallengeLimits(core, part);
 	// New shapes adopt the current default colour (ControllerGameGlobals.
 	// defaultR/G/B/O, settable via colourButton makeDefault). The ShapePart
@@ -1051,7 +1051,7 @@ export function handleCreateShape(core: CoreInternals, command: Extract<Command,
 		part.blue = core.defaultBlue;
 		part.opacity = core.defaultOpacity;
 	}
-	// Tutorial part-created trigger (ControllerShapes.Update :28-40): the
+	// Tutorial part-created trigger: the
 	// new editable part type is Rectangle/Triangle/Circle.
 	const createdKind = part.type;
 	part.id = ++core.nextId;
@@ -1060,7 +1060,7 @@ export function handleCreateShape(core: CoreInternals, command: Extract<Command,
 		...core.state,
 		parts: [...core.state.parts, part],
 		// A SUCCESSFUL create reverts to the Select tool (curAction = -1 inline,
-		// ControllerGame Circle :2203 / Rectangle :2227 / Triangle apex :2361).
+		// ControllerGame Circle / Rectangle / Triangle apex).
 		edit: { ...core.state.edit, selection, selectedPart: snapshotOf(part), tool: "select" },
 	};
 	core.markChanged();
@@ -1068,12 +1068,12 @@ export function handleCreateShape(core: CoreInternals, command: Extract<Command,
 	core.emitSound("shapeCreated");
 	if (core.tutorialMachine) {
 		core.notifyTutorial({ type: "partCreated", partKind: createdKind });
-		// Dumpbot shape-count milestones (ControllerDumpbot.Update :136/:157/
+		// Dumpbot shape-count milestones (ControllerDumpbot.Update/
 		// :214) — the whole bot is player-built. Emitting these generously is
 		// safe: the machine's chain only advances on the key it expects next.
-		//   two editable Circles -> 23 "wheels"           (:136)
-		//   a Rectangle (the arm) -> 25 "arm"             (:157)
-		//   two editable Rectangles (the bucket) -> 28 "bucket" (:214)
+		//   two editable Circles -> 23 "wheels"
+		//   a Rectangle (the arm) -> 25 "arm"
+		//   two editable Rectangles (the bucket) -> 28 "bucket"
 		const editableShapes = core.state.parts.filter((p) => p instanceof ShapePart && p.isEditable && p.isEnabled);
 		const n = editableShapes.length;
 		const last = editableShapes[n - 1];
@@ -1120,7 +1120,7 @@ export function handleCreatePolygon(core: CoreInternals, command: Extract<Comman
 		cpHandlesOut
 	);
 	// Challenge material limits clamp friction/restitution defaults, exactly
-	// like createShape (Jaybit ShapePart ctor vs ControllerGame.min/maxFriction).
+	// like createShape (ShapePart ctor vs ControllerGame.min/maxFriction).
 	clampPartToChallengeLimits(core, part);
 	// Adopt the current default colour (ControllerGameGlobals.defaultR/G/B/O),
 	// as every new shape does.
@@ -1269,11 +1269,11 @@ export function handleCreateText(core: CoreInternals, command: Extract<Command, 
 	core.state = {
 		...core.state,
 		parts: [...core.state.parts, part],
-		// Successful create reverts to Select (ControllerGame Text :2500).
+		// Successful create reverts to Select (ControllerGame Text).
 		edit: { ...core.state.edit, selection, selectedPart: snapshotOf(part), tool: "select" },
 	};
 	core.markChanged();
-	// Tutorial milestone (ControllerHomeMovies.Update :414-417): a TextPart
+	// Tutorial milestone: a TextPart
 	// was created -> dialog 47 (audit L3). TextPart.type is "text"; the
 	// HomeMovies machine's chain step matches part "TextPart", so pass that.
 	if (core.tutorialMachine) core.notifyTutorial({ type: "partCreated", partKind: "TextPart" });
@@ -1300,8 +1300,8 @@ export function handleDeleteParts(core: CoreInternals, command: Extract<Command,
 export function handleMoveParts(core: CoreInternals, command: Extract<Command, { type: "moveParts" }>): void {
 	// Drag moves the CONNECTED CLUSTER, not just the selection: legacy
 	// MouseDrag seeds draggingParts with the union of every selected part's
-	// GetAttachedParts() — RemoveDuplicates over the concatenation
-	// (ControllerGame.ts:1443-1449 / CE ControllerGame.as:6121-6127) — so a
+	// GetAttachedParts — RemoveDuplicates over the concatenation
+	// (ControllerGame.ts:1443-1449 / CE ControllerGame.as) — so a
 	// shape drags its joints and everything jointed through them (a joint
 	// drags both its shapes' clusters; a TextPart drags only itself). The
 	// legacy computed the set at drag START; the parts graph cannot change
@@ -1309,7 +1309,7 @@ export function handleMoveParts(core: CoreInternals, command: Extract<Command, {
 	const selected = command.partIds
 		.map((id) => core.findPart(id))
 		.filter((p): p is Part => p !== undefined);
-	// IB3 superset: a LOCKED part is pinned — it can't be dragged, and it
+	// A LOCKED part is pinned — it can't be dragged, and it
 	// doesn't drag its cluster. Any locked part in the selection is skipped;
 	// the rest still move. (Locked parts stay selectable so they can be
 	// unlocked via the panel.)
@@ -1324,7 +1324,7 @@ export function handleMoveParts(core: CoreInternals, command: Extract<Command, {
 	for (const p of core.state.parts) {
 		if (!cluster.has(p)) continue;
 		// ShapePart stores centerX/centerY; JointPart anchorX/anchorY;
-		// TextPart x/y. currentXY reads back what each type's Move() sets.
+		// TextPart x/y. currentXY reads back what each type's Move sets.
 		const cur = currentXY(p);
 		p.Move(cur.x + command.dx, cur.y + command.dy);
 	}
@@ -1334,7 +1334,7 @@ export function handleMoveParts(core: CoreInternals, command: Extract<Command, {
 		edit: { ...core.state.edit, selectedPart: deriveSelectedPart(core, core.state.edit.selection) },
 	};
 	core.markChanged();
-	// RubeGoldberg drag milestones (ControllerRubeGoldberg.Update :693/:701):
+	// RubeGoldberg drag milestones:
 	// dragging a single rect -> 75 "draggedRect"; dragging the two
 	// multi-selected rects together -> 77 "draggedRects". Cursor-gated.
 	if (core.tutorialMachine) {
@@ -1356,7 +1356,7 @@ export function handleRotateParts(core: CoreInternals, command: Extract<Command,
 	if (selected.some((p) => p.locked) && selected.every((p) => p.locked)) return;
 	// Pivot on the SELECTION centroid, but rotate the whole ATTACHED cluster so
 	// jointed/welded assemblies turn as one rigid body — legacy rotatingParts is
-	// the union of every selected part's GetAttachedParts() (ControllerGame.ts:3460),
+	// the union of every selected part's GetAttachedParts (ControllerGame.ts:3460),
 	// matching moveParts' cluster expansion. Rotating only the raw selection would
 	// tear a joint's anchors / welded partners away from the shape.
 	const c = selectionCentroid(selected);
@@ -1373,22 +1373,22 @@ export function handleRotateParts(core: CoreInternals, command: Extract<Command,
 		edit: { ...core.state.edit, selectedPart: deriveSelectedPart(core, core.state.edit.selection) },
 	};
 	core.markChanged();
-	// RubeGoldberg milestone (ControllerRubeGoldberg.Update :689): rotating
+	// RubeGoldberg milestone: rotating
 	// the straight rect -> dialog 74 "rotated". Cursor-gated.
 	if (core.tutorialMachine) core.notifyTutorial({ type: "progress", key: "rotated" });
 	return;
 }
 
 export function handleCreateThrusters(core: CoreInternals, command: Extract<Command, { type: "createThrusters" }>): void {
-	// Restriction gate (ControllerChallenge.thrustersButton :158-167).
+	// Restriction gate.
 	if (core.challenge && !partTypeAllowed(core.challenge, "thrusters")) return;
 	// Snap the click to a shape centre when snapToCenter is on (MaybeCreate
-	// Thrusters :6798-6801), then collect overlapping candidates at that point.
+	// Thrusters), then collect overlapping candidates at that point.
 	const pt = snapJointPoint(core, command.x, command.y);
 	const hits = shapesAt(core, pt.x, pt.y);
 	if (hits.length === 0) return;
 	if (hits.length > 1) {
-		// >1-overlap disambiguation (MaybeCreateThrusters :6830-6837): enter the
+		// >1-overlap disambiguation: enter the
 		// cycle; the UI advances the pick + finalizes.
 		beginJointDisambiguation(core, "thrusters", hits, pt.x, pt.y);
 		return;
@@ -1398,9 +1398,9 @@ export function handleCreateThrusters(core: CoreInternals, command: Extract<Comm
 }
 
 export function handleCreateCannon(core: CoreInternals, command: Extract<Command, { type: "createCannon" }>): void {
-	// Restriction gate (ControllerChallenge.cannonButton :169-178).
+	// Restriction gate.
 	if (core.challenge && !partTypeAllowed(core.challenge, "cannon")) return;
-	// A Cannon is a free-standing ShapePart (NEW_CANNON flow :2274); the
+	// A Cannon is a free-standing ShapePart (NEW_CANNON flow); the
 	// legacy drag sizes its width, the click-to-create core uses a default.
 	const cannon = new Cannon(command.x, command.y, DEFAULT_RECT_SIZE);
 	// Challenge material limits clamp the defaults (see createShape).
@@ -1415,7 +1415,7 @@ export function handleCreateCannon(core: CoreInternals, command: Extract<Command
 	core.state = {
 		...core.state,
 		parts: [...core.state.parts, cannon],
-		// Successful create reverts to Select (ControllerGame Cannon :2256).
+		// Successful create reverts to Select (ControllerGame Cannon).
 		edit: { ...core.state.edit, selection, selectedPart: snapshotOf(cannon), tool: "select" },
 	};
 	core.markChanged();
@@ -1424,46 +1424,46 @@ export function handleCreateCannon(core: CoreInternals, command: Extract<Command
 
 export function handleCreateJoint(core: CoreInternals, command: Extract<Command, { type: "createJoint" }>): void {
 	// A fixed/revolute joint attaches the two overlapping shapes under the
-	// click (MaybeCreateJoint :6731). Restriction gate (ControllerChallenge.
-	// fj/rjButton :125-156).
+	// click. Restriction gate (ControllerChallenge.
+	// fj/rjButton).
 	if (core.challenge && !partTypeAllowed(core.challenge, command.kind)) return;
-	// Snap the click to a shape centre when snapToCenter is on (:6737-6740),
+	// Snap the click to a shape centre when snapToCenter is on,
 	// then collect candidates at the (snapped) point.
 	const pt = snapJointPoint(core, command.x, command.y);
 	const hits = shapesAt(core, pt.x, pt.y);
 	if (hits.length < 2) {
-		// <2 candidates: nothing to join (MaybeCreateJoint else :6786-6788).
+		// <2 candidates: nothing to join (MaybeCreateJoint else).
 		return;
 	}
 	if (hits.length > 2) {
-		// >2-overlap disambiguation (MaybeCreateJoint :6776-6785): enter the
+		// >2-overlap disambiguation: enter the
 		// cycle; the UI advances the pick + finalizes.
 		beginJointDisambiguation(core, command.kind, hits, pt.x, pt.y);
 		return;
 	}
-	// Exactly two: create immediately (MaybeCreateJoint :6751-6773).
+	// Exactly two: create immediately.
 	finalizeFixedOrRevolute(core, command.kind, hits[0], hits[1], pt.x, pt.y);
 	return;
 }
 
 export function handleStartPrismaticJoint(core: CoreInternals, command: Extract<Command, { type: "startPrismaticJoint" }>): void {
-	// Two-click prismatic, click 1 (MaybeStartCreatingPrismaticJoint :6844).
+	// Two-click prismatic, click 1.
 	if (core.challenge && !partTypeAllowed(core.challenge, "prismatic")) return;
 	// Shift held (bypassSnap): use the raw point so the UI's 15° axis snap
 	// isn't overridden by snap-to-center (ui-hotkeys §4.4).
 	const pt = command.bypassSnap ? { x: command.x, y: command.y } : snapJointPoint(core, command.x, command.y);
 	const hits = shapesAt(core, pt.x, pt.y);
 	if (hits.length === 0) {
-		// No shape under click 1 — abort (:6864-6866).
+		// No shape under click 1 — abort.
 		cancelJointGesture(core);
 		return;
 	}
 	if (hits.length > 1) {
-		// >1-overlap: disambiguate which shape #1 binds (:6873-6881).
+		// >1-overlap: disambiguate which shape #1 binds.
 		beginJointDisambiguation(core, "prismatic1", hits, pt.x, pt.y);
 		return;
 	}
-	// Record shape #1 + axis-start point; await click 2 (:6867-6872).
+	// Record shape #1 + axis-start point; await click 2.
 	core.pendingPrismatic = { part1: hits[0], x1: pt.x, y1: pt.y };
 	syncJointGesture(core);
 	core.markChanged();
@@ -1472,22 +1472,22 @@ export function handleStartPrismaticJoint(core: CoreInternals, command: Extract<
 }
 
 export function handleFinishPrismaticJoint(core: CoreInternals, command: Extract<Command, { type: "finishPrismaticJoint" }>): void {
-	// Two-click prismatic, click 2 (MaybeFinishCreatingPrismaticJoint :6884).
+	// Two-click prismatic, click 2.
 	if (!core.pendingPrismatic) return;
 	// Shift held (bypassSnap): use the raw point so the UI's 15° axis snap on
 	// the second click isn't overridden by snap-to-center (ui-hotkeys §4.4).
 	const pt = command.bypassSnap
 		? { x: command.x, y: command.y }
 		: snapJointPoint(core, command.x, command.y, core.pendingPrismatic.part1);
-	// Candidates exclude shape #1 (:6896).
+	// Candidates exclude shape #1.
 	const hits = shapesAt(core, pt.x, pt.y).filter((p) => p !== core.pendingPrismatic!.part1);
 	if (hits.length === 0) {
-		// No second shape — abort (:6933-6935).
+		// No second shape — abort.
 		cancelJointGesture(core);
 		return;
 	}
 	if (hits.length > 1) {
-		// >1-overlap: disambiguate shape #2 (:6925-6932).
+		// >1-overlap: disambiguate shape #2.
 		beginJointDisambiguation(core, "prismatic2", hits, pt.x, pt.y);
 		return;
 	}

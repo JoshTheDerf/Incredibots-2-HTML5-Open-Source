@@ -1,14 +1,12 @@
-// Port of Box2DFlash 2.1a b2Controller
-// (ib3-decompiled/scripts/Box2D/Dynamics/Controllers/b2Controller.as),
-// backported into the 2.0.2 tree for the IB3 water controllers (buoyancy /
-// tide / wave). Controllers are registered on the world with
-// b2World.AddController and stepped at the top of b2World.Solve, exactly
-// where 2.1a steps them (b2World.as Solve — controllers apply their forces
-// before island solving/integration).
+// Controller base class, backported from the Box2DFlash 2.1a controller
+// framework (Box2DFlash is (c) Erin Catto and contributors, zlib licence — see
+// the notice in src/Box2D21/index.ts) into this 2.0.2 tree.
 //
-// The 2.0.2 b2Body gained an m_controllerList field so DestroyBody can unlink
-// a destroyed body from every controller (2.1a b2World.DestroyBody:187-192) —
-// bombs destroy bodies mid-sim.
+// A controller holds a list of bodies and applies forces to them once per
+// world step: b2World.AddController registers it, and b2World.Solve calls
+// Step() on every registered controller before island solving. Each body keeps
+// the reverse list (b2Body.m_controllerList) so b2World.DestroyBody can detach
+// a destroyed body from every controller.
 
 import type { b2Body } from "../b2Body";
 import type { b2TimeStep } from "../b2TimeStep";
@@ -29,7 +27,7 @@ export class b2Controller {
 	/** Apply the controller's forces; called at the top of b2World.Solve. */
 	public Step(step: b2TimeStep): void {}
 
-	/** b2Controller.as AddBody */
+	/** Attach a body (it is linked into both this controller's and the body's lists). */
 	public AddBody(body: b2Body): void {
 		const edge = new b2ControllerEdge();
 		edge.controller = this;
@@ -47,7 +45,7 @@ export class b2Controller {
 		if (edge.nextController) edge.nextController.prevController = edge;
 	}
 
-	/** b2Controller.as RemoveBody */
+	/** Detach a body; a no-op if it is not attached. */
 	public RemoveBody(body: b2Body): void {
 		let edge = body.m_controllerList;
 		while (edge && edge.controller != this) edge = edge.nextController;
@@ -63,7 +61,7 @@ export class b2Controller {
 		this.m_bodyCount--;
 	}
 
-	/** b2Controller.as Clear */
+	/** Detach every body. */
 	public Clear(): void {
 		while (this.m_bodyList) {
 			this.RemoveBody(this.m_bodyList.body!);

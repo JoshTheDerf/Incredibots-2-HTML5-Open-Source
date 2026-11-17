@@ -41,6 +41,7 @@ import {
 } from "./challenge";
 import type { CoreInternals } from "./coreInternals";
 import { deriveSelectedPart, editParts } from "./partOps";
+import { withPartCosmetic } from "./partCosmetics";
 
 // Strength/speed sliders (joints, thrusters, cannon) share a 1..30 range, driven
 // by MAX_RJ_STRENGTH / MAX_SJ_STRENGTH / MAX_THRUSTER_STRENGTH — all 30 (see
@@ -49,11 +50,10 @@ const MAX_JOINT_VALUE = 30;
 
 /**
  * Trigger-editing gate: in a challenge PLAY session whose author excluded
- * triggers (challenge.triggersAllowed=false, Jaybit Challenge.as:66 /
- * RestrictionsWindow "Exclude Triggers"), the trigger commands are refused
- * with the legacy paste-dialog string (jaybit ControllerGame.as:9250-9256;
- * the legacy UI also disables the inputs, AdvancedPropertiesWindow.as:943-976
- * — the core never trusts the UI). Edit/authoring mode is not gated,
+ * triggers (challenge.triggersAllowed=false, the restrictions panel's
+ * "Exclude Triggers"), the trigger commands are refused with the same message
+ * the paste path shows (the UI also disables the inputs, but the core never
+ * trusts the UI). Edit/authoring mode is not gated,
  * matching the playChallengeMode check.
  */
 export function triggersBlocked(core: CoreInternals): boolean {
@@ -67,7 +67,7 @@ export function triggersBlocked(core: CoreInternals): boolean {
 /**
  * Sanitize a trigger-name CSV: strip `[` and `]` (the inputs' restrict
  * `"^[]"` — protecting the `[varies]` multi-edit sentinel) and clamp to the
- * 255-char maxChars (Gui/AdvancedPropertiesWindow.as trigger inputs).
+ * 255-char maxChars.
  */
 export function sanitizeTriggerText(core: CoreInternals, value: string): string {
 	return value.replace(/[\[\]]/g, "").slice(0, 255);
@@ -75,10 +75,10 @@ export function sanitizeTriggerText(core: CoreInternals, value: string): string 
 
 /**
  * Emit the strength/speed-slider tutorial milestones shared by setJointStrength
- * and setJointSpeed. Faithful to the legacy Update() checks:
- *   Jumpbot (ControllerJumpbot.Update :106): the piston's strength AND speed both
+ * and setJointSpeed. Faithful to the legacy Update checks:
+ *   Jumpbot: the piston's strength AND speed both
  *     raised above 15 -> dialog 19 "powerIncreased".
- *   Dumpbot (ControllerDumpbot.Update :228): the loading-arm motor's speed < 15,
+ *   Dumpbot: the loading-arm motor's speed < 15,
  *     strength > 15, and stiff -> dialog 31 "motorAdjusted".
  * Both are cursor-gated, so evaluating the whole graph each slider change is safe.
  */
@@ -103,9 +103,31 @@ export function emitJointPowerMilestones(core: CoreInternals, partIds: number[])
  */
 export function applyPartPropsCommand(core: CoreInternals, command: Command): boolean {
 	switch (command.type) {
+		case "previewColours": {
+			// Not a mutating command (no undo step), so apply the uneditable-robot lock here.
+			if (!core.curRobotEditable) return true;
+			const byId = new Map(command.colours.map((c) => [c.partId, c]));
+			for (const p of core.state.parts) {
+				const c = byId.get(p.id);
+				if (!c) continue;
+				if (p instanceof ShapePart || p instanceof TextPart || p instanceof PrismaticJoint) {
+					p.red = c.r;
+					p.green = c.g;
+					p.blue = c.b;
+				}
+				if (p instanceof ShapePart || p instanceof PrismaticJoint) p.opacity = c.opacity * 255;
+			}
+			core.state = {
+				...core.state,
+				parts: [...core.state.parts],
+				edit: { ...core.state.edit, selectedPart: deriveSelectedPart(core, core.state.edit.selection) },
+			};
+			core.markChanged();
+			return true;
+		}
 		case "setColour": {
 			// makeDefault: also set the default colour used by new parts
-			// (ControllerGame.colourButton defaultColour → defaultR/G/B/O :4454-4461).
+			// (ControllerGame.colourButton defaultColour → defaultR/G/B/O).
 			// Stored in ShapePart units: r/g/b are 0-255, opacity 0-255.
 			if (command.makeDefault) {
 				core.defaultRed = command.r;
@@ -119,7 +141,8 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 				// Part colour channels are 0-255 (matches the renderer, which does
 				// red/255 etc. — see Draw.ts). The command's r/g/b are already 0-255
 				// (parsed from a hex swatch); opacity arrives 0-1, stored as 0-255.
-				if (p instanceof ShapePart) {
+				// PrismaticJoint (the piston body) has its own colour too.
+				if (p instanceof ShapePart || p instanceof PrismaticJoint) {
 					p.red = command.r;
 					p.green = command.g;
 					p.blue = command.b;
@@ -136,7 +159,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 				edit: { ...core.state.edit, selectedPart: deriveSelectedPart(core, core.state.edit.selection) },
 			};
 			core.markChanged();
-			// HomeMovies colour milestones (ControllerHomeMovies.Update :360/:402):
+			// HomeMovies colour milestones:
 			// the face coloured beige (255,216,136) -> 41 "colouredFace"; the support
 			// rect made invisible (opacity 0) -> 43 "invisiblised". Cursor-gated.
 			if (core.tutorialMachine) {
@@ -149,15 +172,15 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 		}
 		// --- Shape properties (ShapePart family) ---
 		// Density: absolute value clamped to [MIN_DENSITY, MAX_DENSITY]
-		// (ControllerGame.densitySlider :4078; clamp :4095-4096).
+		// (ControllerGame.densitySlider; clamp).
 		case "setDensity": {
 			let v = Math.max(MIN_DENSITY, Math.min(MAX_DENSITY, command.value));
-			// Challenge density limits (ControllerGame.densityText :4090-4091).
+			// Challenge density limits.
 			if (core.challenge) v = clampDensity(core.challenge, v);
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof ShapePart) p.density = v;
 			});
-			// Jumpbot milestone (ControllerJumpbot.Update :110): the car body's
+			// Jumpbot milestone: the car body's
 			// density decreased below 15 -> dialog 20 "densityDecreased". The legacy
 			// checks carBody.density < 15; cursor-gated so any shape's density
 			// crossing below 15 emits it faithfully.
@@ -173,9 +196,8 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			});
 			return true;
 		}
-		// Friction / restitution: 1..30 UI scale like density (Jaybit
-		// frictionSlider/restitutionSlider; text entry clamped like
-		// CheckFriction/CheckRestitution against the challenge min/max).
+		// Friction / restitution: slider values; text entry is clamped against the
+		// challenge min/max (see challenge.ts clampFriction/clampRestitution).
 		case "setFriction": {
 			let v = Math.max(MIN_FRICTION, Math.min(MAX_FRICTION, command.value));
 			if (core.challenge) v = clampFriction(core.challenge, v);
@@ -193,14 +215,14 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			return true;
 		}
 		// Collision layers A-D + subColl + collide, applied together as the
-		// Jaybit Advanced-properties submit does (ControllerGame triggerText
-		// handler :6985-7041). Lives on ShapePart AND PrismaticJoint.
+		// Advanced-properties submit does (ControllerGame triggerText
+		// handler). Lives on ShapePart AND PrismaticJoint.
 		// Challenge restriction gate (only in PLAY mode, like triggersBlocked):
 		// !collisionGroupsAllowed refuses the A-D changes and
 		// !subCollisionsAllowed refuses the subColl change, INDEPENDENTLY —
 		// the permitted half still goes through, mirroring the legacy UI which
 		// disables the two groups of checkboxes separately
-		// (AdvancedPropertiesWindow.as:960-975).
+		//.
 		case "setCollisionGroups": {
 			const inPlay = core.challenge !== null && core.challenge.playMode;
 			const groupsBlocked = inPlay && !core.challenge!.challenge.collisionGroupsAllowed;
@@ -219,7 +241,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			});
 			return true;
 		}
-		// --- Triggers (Jaybit AdvancedPropertiesWindow OK -> triggerText :6920-7160) ---
+		// --- Triggers (AdvancedPropertiesWindow OK -> triggerText) ---
 		// Edit one trigger slot of the selected SOURCE shapes. Omitted fields are
 		// left unchanged (multi-edit "[varies]"/unresolved). Cannons are excluded
 		// as sources (they only carry a triggerList). Undo comes from the
@@ -269,7 +291,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 				if (p instanceof ShapePart) p.collide = command.value;
 				else if (p instanceof PrismaticJoint) p.collide = command.value;
 			});
-			// RubeGoldberg milestone (ControllerRubeGoldberg.Update :713): the "END"
+			// RubeGoldberg milestone: the "END"
 			// letter chunk made non-colliding -> dialog 80 "endUncollided". Cursor-gated.
 			if (command.value === false && core.tutorialMachine) core.notifyTutorial({ type: "progress", key: "endUncollided" });
 			return true;
@@ -295,20 +317,20 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			// ControllerRubeGoldberg -> 78, both key "fixated").
 			if (command.value && core.tutorialMachine) core.notifyTutorial({ type: "progress", key: "fixated" });
 			return true;
-		// IB3 fixed rotation == ShapePart.fixedRotation (locks the body angle).
+		// Fixed rotation == ShapePart.fixedRotation (locks the body angle).
 		case "setFixedRotation":
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof ShapePart) p.fixedRotation = command.value;
 			});
 			return true;
-		// IB3 superset: lock/unlock parts. Locking also DROPS them from the current
+		// Lock/unlock parts. Locking also DROPS them from the current
 		// selection (a locked part can't be re-selected — see the "select" handler).
 		case "setLocked":
 			editParts(core, command.partIds, (p) => {
 				p.locked = command.value;
 			});
 			return true;
-		// IB3 superset: outline opacity (0..255) — Draw uses it as the outline alpha.
+		// Outline opacity (0..255) — Draw uses it as the outline alpha.
 		case "setBorderOpacity": {
 			const v = Math.max(0, Math.min(255, Math.round(command.value)));
 			editParts(core, command.partIds, (p) => {
@@ -316,16 +338,22 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			});
 			return true;
 		}
-		// IB3 superset: show a joint/thruster graphic during the sim (else hidden).
+		// Show a joint/thruster graphic during the sim (else hidden).
 		case "setVisualInSim":
 			editParts(core, command.partIds, (p) => {
 				p.visualInSim = command.value;
 			});
 			return true;
-		// IB3 superset: joint/thruster graphic scales with zoom vs constant screen size.
+		// Joint/thruster graphic scales with zoom vs constant screen size.
 		case "setScaleToZoom":
 			editParts(core, command.partIds, (p) => {
 				p.scaleToZoom = command.value;
+			});
+			return true;
+		// Per-part cosmetics (looks only; the UI decides which skus a player may pick).
+		case "setPartCosmetic":
+			editParts(core, command.partIds, (p) => {
+				p.cosmetics = withPartCosmetic(p.cosmetics, command.slot, command.value);
 			});
 			return true;
 		// Outline lives on ShapePart AND PrismaticJoint (ShapeCheckboxAction OUTLINE_TYPE).
@@ -334,7 +362,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 				if (p instanceof ShapePart) p.outline = command.value;
 				else if (p instanceof PrismaticJoint) p.outline = command.value;
 			});
-			// HomeMovies milestone (ControllerHomeMovies.Update :364): the hair pieces
+			// HomeMovies milestone: the hair pieces
 			// had "Show Outlines" turned OFF -> dialog 42 "unoutlined" (audit L4). This
 			// is distinct from "outlinesBehind" (the terrain flag, NewFeatures 86).
 			if (command.value === false && core.tutorialMachine) core.notifyTutorial({ type: "progress", key: "unoutlined" });
@@ -390,10 +418,10 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 		// Strength: motorStrength / pistonStrength (ChangeSliderAction STRENGTH_TYPE;
 		// slider range 1..30 — MAX_RJ_STRENGTH / MAX_SJ_STRENGTH).
 		case "setJointStrength": {
-			// Per-type slider max (widened to accommodate IB3): RJ 1..MAX_RJ_STRENGTH,
+			// Per-type slider max (widened): RJ 1..MAX_RJ_STRENGTH,
 			// SJ 1..MAX_SJ_STRENGTH (they now differ — see partDefaults).
 			// Challenge joint-strength caps differ by joint type too
-			// (ControllerGame.strengthText :4122 RJ / :4127 SJ).
+			// (ControllerGame.strengthText RJ / :4127 SJ).
 			const ch = core.challenge;
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof RevoluteJoint) {
@@ -409,8 +437,8 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 		}
 		// Speed: motorSpeed / pistonSpeed (ChangeSliderAction SPEED_TYPE).
 		case "setJointSpeed": {
-			// Per-type slider max (widened for IB3): RJ 1..MAX_RJ_SPEED,
-			// SJ 1..MAX_SJ_SPEED (IB3 piston speed maps to IB2 units *2.5, so 100).
+			// Per-type slider max (widened): RJ 1..MAX_RJ_SPEED,
+			// SJ 1..MAX_SJ_SPEED (piston speed maps to IB2 units *2.5, so 100).
 			const ch = core.challenge;
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof RevoluteJoint) {
@@ -425,7 +453,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			return true;
 		}
 		// Revolute limits, in degrees (LimitChangeAction; clamp rules from
-		// ControllerGame.minLimitText :4589 / maxLimitText :4610): null == "None"
+		// ControllerGame.minLimitText / maxLimitText): null == "None"
 		// (∓MAX_VALUE); a lower limit must be ≤0, an upper limit must be ≥0.
 		case "setJointLimits": {
 			const lower = command.lower === null ? -Number.MAX_VALUE : Math.min(0, command.lower);
@@ -457,7 +485,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 					else if (command.which === "down") p.pistonDownKey = command.key;
 				}
 			});
-			// Dumpbot milestone (ControllerDumpbot.Update :189): the loading-arm joint's
+			// Dumpbot milestone: the loading-arm joint's
 			// control keys set to up(38)/down(40) -> dialog 27 "controlKeys". The legacy
 			// checks motorCWKey == 38 && motorCCWKey == 40 on the last RevoluteJoint.
 			if (core.tutorialMachine) {
@@ -482,7 +510,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 						if (command.value) p.autoCW = false;
 					}
 				} else if (p instanceof PrismaticJoint) {
-					// oscillate == both directions; expand/retract are the IB3
+					// oscillate == both directions; expand/retract are the
 					// independent auto flags. Keep autoOscillate == (expand && retract)
 					// so the legacy flag stays coherent for readers/UI.
 					if (command.which === "oscillate") {
@@ -498,13 +526,13 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 					}
 				}
 			});
-			// RubeGoldberg milestone (ControllerRubeGoldberg.Update :709): the cart's
+			// RubeGoldberg milestone: the cart's
 			// back-wheel motor set to Auto-On CCW -> dialog 79 "autoWheel".
 			if (command.which === "ccw" && command.value && core.tutorialMachine) {
 				core.notifyTutorial({ type: "progress", key: "autoWheel" });
 			}
 			return true;
-		// IB3 per-direction key enable (RotatingJoint enableKeyCW/CCW,
+		// Per-direction key enable (RotatingJoint enableKeyCW/CCW,
 		// SlidingJoint enableKeyExpand/Retract).
 		case "setJointEnableKey":
 			editParts(core, command.partIds, (p) => {
@@ -517,7 +545,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 				}
 			});
 			return true;
-		// IB3 SlidingJoint.beginExpanded (piston starts fully expanded).
+		// PrismaticJoint.beginExpanded (piston starts fully expanded).
 		case "setJointBeginExpanded":
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof PrismaticJoint) p.beginExpanded = command.value;
@@ -529,7 +557,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof RevoluteJoint || p instanceof PrismaticJoint) p.isStiff = command.value;
 			});
-			// Dumpbot milestone (ControllerDumpbot.Update :185): the arm joint made
+			// Dumpbot milestone: the arm joint made
 			// non-floppy (isStiff) with its motor enabled -> dialog 57 "solidified".
 			if (command.value && core.tutorialMachine) {
 				const ids = new Set(command.partIds);
@@ -548,7 +576,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 		// --- Thruster ---
 		case "setThrusterStrength": {
 			let v = Math.max(1, Math.min(MAX_JOINT_VALUE, command.value));
-			// Challenge thruster-strength cap (ControllerGame.thrustText :4179).
+			// Challenge thruster-strength cap.
 			if (core.challenge) v = clampThruster(core.challenge, v);
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof Thrusters) p.strength = v;
@@ -565,7 +593,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 				if (p instanceof Thrusters) p.autoOn = command.value;
 			});
 			return true;
-		// IB3 Thrusters.enableKey — whether the thrust key is honored.
+		// Thrusters.enableKey — whether the thrust key is honored.
 		case "setThrusterEnableKey":
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof Thrusters) p.enableKey = command.value;
@@ -586,7 +614,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			});
 			return true;
 
-		// --- Bomb (IB3 port; ranges from Util.as BO_* consts) ---
+		// --- Bomb (ranges: see Bomb.MIN_*/MAX_*) ---
 		case "setBombProps":
 			editParts(core, command.partIds, (p) => {
 				if (!(p instanceof Bomb)) return;
@@ -613,7 +641,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof TextPart) p.text = command.text;
 			});
-			// HomeMovies milestone (ControllerHomeMovies.Update :419): the dialogue text
+			// HomeMovies milestone: the dialogue text
 			// was entered/resized -> dialog 48 "enteredText". Emit on a content change.
 			if (core.tutorialMachine) core.notifyTutorial({ type: "progress", key: "enteredText" });
 			return true;
@@ -632,7 +660,7 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof TextPart) p.alwaysVisible = command.value;
 			});
-			// HomeMovies milestone (ControllerHomeMovies.Update :423): "Always Display"
+			// HomeMovies milestone: "Always Display"
 			// unchecked -> dialog 52 "uncheckedAlwaysDisplay".
 			if (command.value === false && core.tutorialMachine) {
 				core.notifyTutorial({ type: "progress", key: "uncheckedAlwaysDisplay" });
@@ -643,13 +671,13 @@ export function applyPartPropsCommand(core: CoreInternals, command: Command): bo
 				if (p instanceof TextPart) p.scaleWithZoom = command.value;
 			});
 			return true;
-		// IB3 TextPart.angle (radians) — rotates the rendered text.
+		// TextPart.angle (radians) — rotates the rendered text.
 		case "setTextAngle":
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof TextPart) p.angle = command.value;
 			});
 			return true;
-		// IB3 TextPart.visibleOnStart — key-toggled text starts shown.
+		// TextPart.visibleOnStart — key-toggled text starts shown.
 		case "setTextVisibleOnStart":
 			editParts(core, command.partIds, (p) => {
 				if (p instanceof TextPart) p.visibleOnStart = command.value;

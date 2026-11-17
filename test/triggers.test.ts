@@ -1,5 +1,4 @@
-// CHARACTERIZATION — Jaybit Edition (2.33.0.1) TRIGGER RUNTIME pinned to the
-// decompiled sources.
+// Trigger runtime (src/core/triggers.ts) behaviour.
 //
 // Covers: the play-start dispatch-table wiring pass (CSV token matching, slot
 // separation, per-token duplicate entries, the Boolean(triggerName) source
@@ -76,9 +75,9 @@ function shapeUD(p: Circle | Rectangle | Cannon): TriggerUserData {
 
 const noopKeyInput = (): void => {};
 
-// --- §2.2 Wiring pass (wireTriggers <- playButton :8760-8845) -------------
+// --- §2.2 Wiring pass (wireTriggers <- playButton) -------------
 
-describe("wireTriggers dispatch-table wiring (ControllerGame.as:8760-8845)", () => {
+describe("wireTriggers dispatch-table wiring", () => {
 	it("matches CSV tokens per slot and pushes (partIndex, action, slot)", () => {
 		const world = makeWorld();
 		const src = new Circle(0, 0, 0.5);
@@ -131,7 +130,7 @@ describe("wireTriggers dispatch-table wiring (ControllerGame.as:8760-8845)", () 
 		expect(shapeUD(src).jointsToTrigger).toEqual([]);
 	});
 
-	it("FAITHFUL QUIRK: an empty slot-1 name disqualifies the shape as a source even with a slot-2 name (:8766-8772 Boolean(triggerName) &&)", () => {
+	it("an empty slot-1 name disqualifies the shape as a source even with a slot-2 name (:8766-8772 Boolean(triggerName) &&)", () => {
 		const world = makeWorld();
 		const src = new Circle(0, 0, 0.5);
 		src.triggerName = ""; // Boolean("") is false in the legacy guard
@@ -176,9 +175,9 @@ describe("wireTriggers dispatch-table wiring (ControllerGame.as:8760-8845)", () 
 	});
 });
 
-// --- §2.4 Gating (DetermineTriggering :9710-9800) --------------------------
+// --- §2.4 Gating --------------------------
 
-describe("determineTriggering gating truth table (ControllerGame.as:9710-9800)", () => {
+describe("determineTriggering gating truth table", () => {
 	const terrain: TriggerUserData = { isSandbox: true };
 	const unnamed: TriggerUserData = { isSandbox: false, triggerList: [""], triggerList_2: [""] };
 	const namedB: TriggerUserData = {
@@ -254,7 +253,7 @@ describe("determineTriggering gating truth table (ControllerGame.as:9710-9800)",
 
 // --- §2.5/§2.6 Dispatch + per-part actions ---------------------------------
 
-describe("processTriggers dispatch (ControllerGame.as:3130-3255)", () => {
+describe("processTriggers dispatch", () => {
 	function jointFixture() {
 		const world = makeWorld();
 		const src = new Circle(0, 0, 0.5);
@@ -311,10 +310,8 @@ describe("processTriggers dispatch (ControllerGame.as:3130-3255)", () => {
 		expect(rj.triggerTouches_2).toBe(0); // slot-2 CCW suppressed
 		expect((rj as any).triggerMotorCW).toBe(true);
 
-		// PORT NOTE (deliberate divergence, spec §2.5): the legacy Remove path
-		// set prevIdx to the PART index while comparing list indices (a
-		// decompiler-visible bug that mostly no-opped the guard on Remove). We
-		// port the Add-path semantics for both paths, so the counters balance.
+		// The don't-cancel-yourself guard applies identically on contact begin
+		// and end, so the counters balance.
 		processTriggers(parts, world, ud, null, false, noopKeyInput);
 		expect(rj.triggerTouches).toBe(0);
 		expect(rj.triggerTouches_2).toBe(0);
@@ -423,7 +420,7 @@ describe("processTriggers dispatch (ControllerGame.as:3130-3255)", () => {
 
 // --- §2.6 Revolute priority + latch quirk ----------------------------------
 
-describe("RevoluteJoint trigger priority (RevoluteJoint.as Update :187-228)", () => {
+describe("RevoluteJoint trigger priority", () => {
 	function rjFixture() {
 		const world = makeWorld();
 		const r1 = new Rectangle(5, 0, 1, 1);
@@ -462,11 +459,11 @@ describe("RevoluteJoint trigger priority (RevoluteJoint.as Update :187-228)", ()
 		expect(motorSpeed(rj)).toBe(-rj.motorSpeed); // trigger CCW wins over autoCW
 	});
 
-	it("FAITHFUL LATCH QUIRK (DetermineTriggered :155-170): flags are only cleared on counter equality — a majority flip leaves BOTH set and CW wins in Update", () => {
+	it("LATCH (DetermineTriggered :155-170): flags are only cleared on counter equality — a majority flip leaves BOTH set and CW wins in Update", () => {
 		// Contact events step the counters by +-1, so a DoTriggerAction sequence
 		// always VISITS equality (clearing both flags) before the majority flips
-		// — the latch is latent there. Characterize the ported branch semantics
-		// directly on the counters, exactly as the decompile reads.
+		// — the latch is latent there. Exercise the branch semantics directly on
+		// the counters.
 		const { world, rj } = rjFixture();
 		rj.triggerTouches = 2;
 		rj.triggerTouches_2 = 1;
@@ -539,7 +536,7 @@ describe("triggered FixedJoints become breakable joints (ShapePart.CheckFixedJoi
 		expect(fj.isDestroyed).toBe(true);
 		expect(fj.DoTriggerAction(TRIGGER_DESTROY, world, true)).toBe(false); // once
 
-		// Reset clears the runtime trigger state (FixedJoint.as UnInit :80-91).
+		// Reset clears the runtime trigger state.
 		core.dispatch({ type: "reset" });
 		expect(fj.triggerInitted).toBe(false);
 		expect(fj.isDestroyed).toBe(false);
@@ -769,7 +766,7 @@ describe("setShapeTrigger / setTriggerList commands", () => {
 		expect(getPart(core, ids[0]).triggerName).toBe("a");
 	});
 
-	it("setCollisionGroups: !collisionGroupsAllowed blocks A-D but lets subColl through, and vice versa (AdvancedPropertiesWindow.as:960-975)", () => {
+	it("setCollisionGroups: !collisionGroupsAllowed blocks A-D but lets subColl through, and vice versa", () => {
 		const c = new Circle(0, 0, 1);
 		const { core, ids } = coreWithParts(c);
 		core.dispatch({ type: "newChallenge" });
@@ -858,7 +855,7 @@ describe("setShapeTrigger / setTriggerList commands", () => {
 
 // --- §2.9 Mirror direction switch ------------------------------------------
 
-describe("mirror TriggerDirectionSwitch (ControllerGame.as:6733-6744, :3798-3865)", () => {
+describe("mirror TriggerDirectionSwitch", () => {
 	it("maps CW<->CCW and leaves other actions alone", () => {
 		expect(triggerDirectionSwitch(TRIGGER_ROTATECW)).toBe(TRIGGER_ROTATECCW);
 		expect(triggerDirectionSwitch(TRIGGER_ROTATECCW)).toBe(TRIGGER_ROTATECW);

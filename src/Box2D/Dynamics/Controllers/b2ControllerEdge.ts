@@ -1,8 +1,7 @@
-// Port of Box2DFlash 2.1a b2ControllerEdge
-// (ib3-decompiled/scripts/Box2D/Dynamics/Controllers/b2ControllerEdge.as),
-// backported into the 2.0.2 tree for the IB3 water controllers. A doubly
-// linked "edge" node connecting a controller to a body, mirrored on both the
-// controller's body list and the body's controller list (b2Body.m_controllerList).
+// Controller/body link node, backported from the Box2DFlash 2.1a controller
+// framework (zlib licence). Each edge sits on two doubly linked lists at once:
+// the controller's body list and the body's controller list
+// (b2Body.m_controllerList).
 
 import type { b2Body } from "../b2Body";
 import type { b2Controller } from "./b2Controller";

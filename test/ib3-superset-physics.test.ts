@@ -1,6 +1,6 @@
 // IB3 superset physics: horizontal gravity (gravityX) and the restitution combine
 // mode (restitutionType). IB2 had neither — IB3 applies b2Vec2(gravityX, gravityY)
-// (Control/Physics.as:176) and b2Settings.useRestitution (SandboxControl.as:113).
+// and b2Settings.restitutionMixMode.
 // These are now first-class SandboxState fields, imported, persisted, and applied
 // at world creation. Defaults (0 / 0 = RES_HIGHEST) reproduce classic IB2 behaviour.
 
@@ -62,15 +62,15 @@ describe("IB3 superset: horizontal gravity (gravityX)", () => {
 describe("IB3 superset: restitution combine mode (restitutionType)", () => {
 	afterEach(() => {
 		setPhysicsBackend(box2d20Backend);
-		b2Settings21.useRestitution = 0; // don't leak the global into other suites
+		b2Settings21.restitutionMixMode = 0; // don't leak the global into other suites
 	});
 
-	it("engine 1 world creation applies b2Settings.useRestitution from restitutionType", () => {
+	it("engine 1 world creation applies b2Settings.restitutionMixMode from restitutionType", () => {
 		const state = createInitialState();
 		state.sandbox = { ...state.sandbox, physicsEngine: 1, restitutionType: 3 };
 		const core = new GameCore(state);
 		core.dispatch({ type: "play" });
-		expect(b2Settings21.useRestitution).toBe(3);
+		expect(b2Settings21.restitutionMixMode).toBe(3);
 	});
 
 	it("default restitutionType (0 = highest) is applied — classic IB2 behaviour", () => {
@@ -79,7 +79,7 @@ describe("IB3 superset: restitution combine mode (restitutionType)", () => {
 		state.sandbox = { ...state.sandbox, physicsEngine: 1 };
 		const core = new GameCore(state);
 		core.dispatch({ type: "play" });
-		expect(b2Settings21.useRestitution).toBe(0);
+		expect(b2Settings21.restitutionMixMode).toBe(0);
 	});
 
 	it("imports + round-trips restitutionType", async () => {

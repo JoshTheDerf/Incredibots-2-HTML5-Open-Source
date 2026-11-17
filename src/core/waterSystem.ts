@@ -1,47 +1,23 @@
-// Water system — the headless-core port of IB3's Control/WaterControl.as
-// (ib3-decompiled/scripts/Control/WaterControl.as, v0.00.33b). Node-clean: no
-// pixi — rendering lives in src/ui/renderer/waterRenderer.ts, which reads the
-// surface read-model this system exposes.
+// Water system — turns the sandbox water settings into a physics-engine water
+// controller and keeps track of which bodies are registered with it.
+// Node-clean: rendering lives in src/ui/renderer/waterRenderer.ts, which reads
+// the surface read-model exposed here.
 //
-// WaterControl drives the Box2DFlash 2.1a water controllers from the sandbox
-// settings: TYPE_TIDE (0) builds a b2TideController with a sinusoidal surface
-// height (heightOsc/heightOscSpeed) + tilt (tiltOsc/tiltOscSpeed) oscillation;
-// TYPE_WAVE (1) builds a b2WaveController with a continuous sin-wave generator
-// (WaterControl.Init :140 — ContinuousWaves(0, 0, 1, 5, 0.1, 0, "sin")).
+// The surface animation and force law are engine-agnostic (core/physics/
+// fluid.ts); the engine-specific parts — CREATE the controller, REGISTER a
+// body, READ the surface back — route through the active PhysicsBackend.
 //
-// ENGINE-AGNOSTIC (P1.5b-3): this system owns the WaterState -> controller-params
-// projection (the density scale + surface-offset + tide/wave surface-animation
-// closures below) and the addedToWater / buoyant-flag bookkeeping, but the three
-// engine-specific ops — CREATE the controller, REGISTER a body, READ the surface
-// back — route through the active PhysicsBackend. So the SAME WaterState drives
-// the src/Box2D controllers on engine 0 and the native src/Box2D21 controllers on
-// engine 1; both worlds Step every registered controller at the top of Solve.
-//
-// UNIT CONVERSIONS (WaterControl.as -> here):
-// - waterHeight `h` is entered/stored directly in WORLD units (metres): the
-//   WaterWindow height field is unconverted (WaterWindow.SanitizeHeight) and
-//   Init sets controller offset = -h. WaterControl's HEIGHTOFF=600 /
-//   HEIGHTDIVISOR=30 consts are DEAD in the shipped IB3 (declared, never
-//   read) — the pixel<->world conversion happens render-side via the camera
-//   (h * scale + y_offset, WaterControl.GetGPath), same as our renderer.
-//   With the surface normal (0,-1), water occupies world y > h (+y is down).
-// - waterDensity uses the SAME density scale as parts: Util.DensityToBox2D =
-//   (clamp(d, 0.1, 40) + 5) / 10 (Util.as:292) — identical to the IB2 part
-//   formula (density + 5) / 10 (Circle.ts:66), so a part floats iff its
-//   density slider is below the water density slider.
-// - linearDrag/angularDrag (0..40) pass through unconverted (WaterControl.Init).
-// - heightOscSpeed is the tide period in MILLISECONDS: WaterControl's
-//   m_initHeightOscMult = 2*PI*1000 / (heightOscSpeed * frameRate) and
-//   tideFunc(t) = heightOsc * sin(t * mult / timeStep), where t/timeStep is
-//   the number of controller steps and steps happen once per 60fps stage
-//   frame — i.e. phase = 2*PI * elapsed_ms / heightOscSpeed. Our controllers
-//   step twice per 30fps logical frame (GameCore's two 1/60 sub-steps), so
-//   the tide controller's dt-accumulated stepTracker t IS elapsed sim seconds
-//   and the equivalent closed form is used directly:
-//     tideFunc(t)    = heightOsc * sin(2*PI * 1000 * t / heightOscSpeed)
-//     normalXFunc(t) = tiltOsc   * sin(2*PI * tiltOscSpeed * t)
-//   (tiltOscSpeed is in oscillations per second — WaterControl.normalXFunc's
-//   t/timeStep/frameRate collapses to seconds the same way.)
+// UNITS:
+// - height is stored directly in WORLD units; the controller's plane offset is
+//   -height with the surface normal (0,-1), so water occupies y > height (+y is
+//   down). Pixel conversion happens render-side through the camera.
+// - density uses the SAME scale as parts, (clamp(d, 0.1, 40) + 5) / 10, so a
+//   part floats iff its density slider is below the water density slider.
+// - linearDrag / angularDrag pass through unconverted.
+// - heightOscSpeed is the tide PERIOD in milliseconds and tiltOscSpeed is the
+//   tilt FREQUENCY in oscillations per second. With t = elapsed sim seconds:
+//     tide(t) = heightOsc * sin(2*PI * 1000 * t / heightOscSpeed)
+//     tilt(t) = tiltOsc   * sin(2*PI * tiltOscSpeed * t)
 
 import type { b2Body, b2World } from "../Box2D";
 import { SandboxSettings } from "../Game/SandboxSettings";
@@ -52,8 +28,8 @@ const PI2 = Math.PI * 2;
 
 /**
  * The 12 water settings carried on GameState.sandbox (plain-serializable
- * mirror of the SandboxSettings water fields, IB3 Control/SandboxSettings.as
- * :37-59). Field meanings/defaults documented in src/Game/SandboxSettings.ts.
+ * mirror of the SandboxSettings water fields). Field meanings/defaults are
+ * documented in src/Game/SandboxSettings.ts.
  */
 export interface WaterState {
 	enabled: boolean;
@@ -129,24 +105,20 @@ export interface WaterSurfaceState {
 	normalX: number;
 	/**
 	 * live travelling waves (wave type only): centre x, amplitude, width and
-	 * wave function, for drawing the surface profile. DEVIATION: the shipped
-	 * IB3 draws NO water at all for the wave type (WaterControl.GetGPath
-	 * returns null for b2WaveController); we expose the waves so the renderer
-	 * can draw the actual profile instead of nothing.
+	 * profile, for drawing the surface (see fluid.waveHeightAt).
 	 */
 	waves: { x: number; amplitude: number; width: number; fn: "sin" | "cos" }[];
 }
 
-/** Util.DensityToBox2D (Util.as:292): (clamp(d, 0.1, 40) + 5) / 10. */
+/** Water density slider -> Box2D density: (clamp(d, 0.1, 40) + 5) / 10. */
 function densityToBox2D(density: number): number {
 	return (Math.max(0.1, Math.min(40, density)) + 5) / 10;
 }
 
 /**
- * Port of WaterControl: builds the tide/wave controller from the water
- * settings, registers it on the world, and tracks which bodies were added
- * (WaterControl.AddBody's per-body addedToWater guard). One instance per
- * play; dropped with the world on reset/stop.
+ * Builds the water controller from the water settings, registers it on the
+ * world, and tracks which bodies were added (each body at most once). One
+ * instance per play; dropped with the world on reset/stop.
  */
 export class WaterSystem {
 	private readonly settings: WaterState;
@@ -156,7 +128,7 @@ export class WaterSystem {
 	 * called here — only passed back to the backend's addWaterBody / waterSurface.
 	 */
 	private controller: unknown = null;
-	/** WaterControl.AddBody's userData.addedToWater guard, as a Set. */
+	/** Bodies already registered with the controller. */
 	private readonly added = new Set<b2Body>();
 
 	constructor(settings: WaterState) {
@@ -164,17 +136,15 @@ export class WaterSystem {
 	}
 
 	/**
-	 * WaterControl.Init (:99-142): project the settings into a controller def
-	 * (the surface-animation math + density scale live HERE, once, for both
-	 * engines) and let the active backend build + register the engine's
-	 * controller on the world.
+	 * Project the settings into a controller def (unit scaling and the tide
+	 * closures live HERE, once, for every engine) and let the active backend
+	 * build + register the engine's controller on the world.
 	 */
 	init(world: b2World): void {
 		const s = this.settings;
 		if (!s.enabled) return;
-		// tideFunc/normalXFunc closed forms — see the unit-conversion notes in the
-		// file header (t is dt-accumulated sim seconds). Only meaningful for the
-		// tide type; null for wave (the backend ignores them there).
+		// Tide closures — see the unit notes in the file header (t is elapsed sim
+		// seconds). Only meaningful for the tide type; null for wave.
 		const isWave = s.type === SandboxSettings.WATER_TYPE_WAVE;
 		const heightOscMult = s.heightOscSpeed > 0 ? (PI2 * 1000) / s.heightOscSpeed : 0;
 		const def: WaterControllerDef = {
@@ -190,10 +160,8 @@ export class WaterSystem {
 	}
 
 	/**
-	 * WaterControl.AddBody (:160-166): register a part's body with the water
-	 * controller once (welded groups share a body — the Set is the
-	 * addedToWater guard). Static bodies are skipped (IB3 only adds
-	 * !fixated parts; forces on a static body are no-ops anyway).
+	 * Register a part's body with the water controller once (welded groups
+	 * share a body). Static bodies are skipped (forces on them are no-ops).
 	 */
 	addBody(body: b2Body | null | undefined): void {
 		if (!body || this.controller == null || this.added.has(body) || getPhysicsBackend().bodyIsStatic(body)) return;

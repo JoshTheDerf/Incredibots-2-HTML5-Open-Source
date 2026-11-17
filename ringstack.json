@@ -1,0 +1,180 @@
+{
+  "$schema": "https://ringstack.co/cli/ringstack.schema.json",
+  "slug": "botsmith",
+  "title": "Botsmith",
+  "version": "1.4.0",
+  "tagline": "Build and control your own robots.",
+  "description": "Botsmith is a physics sandbox where you bolt boxes, wheels and triangles together with motors, pistons and thrusters, and give each one a key. Press Play and you drive the robot yourself, with your keyboard or the on-screen buttons on a phone (expect it to fall apart the first few times). There are tutorial levels and challenges to work through, a Community gallery for sharing what you build, and your bots save to your RingStack account. It's based on the open-source IncrediBots 2.",
+  "tags": [
+    "physics",
+    "sandbox",
+    "building",
+    "robots",
+    "creative",
+    "puzzle"
+  ],
+  "aspect": "16:9",
+  "dir": "dist-ringstack",
+  "build": "npm run build:ringstack",
+  "spa": false,
+  "thumbnail": "branding/thumbnail.png",
+  "shared": {
+    "kinds": [
+      "robots",
+      "replays",
+      "challenges"
+    ],
+    "maxBytes": 1048576
+  },
+  "leaderboards": [
+    {
+      "key": "challenges_won",
+      "name": "Challenges won",
+      "aggregate": "sum",
+      "sort": "desc"
+    }
+  ],
+  "achievements": [
+    {
+      "key": "first_run",
+      "name": "It moves!",
+      "description": "Press Play on a robot for the first time.",
+      "points": 5,
+      "icon": "rocket"
+    },
+    {
+      "key": "first_save",
+      "name": "Keeper",
+      "description": "Save a robot to your RingStack account.",
+      "points": 5,
+      "icon": "heart"
+    },
+    {
+      "key": "tutorial_win",
+      "name": "Apprentice",
+      "description": "Beat a tutorial level.",
+      "points": 10,
+      "icon": "star"
+    },
+    {
+      "key": "challenge_win",
+      "name": "Challenger",
+      "description": "Win a challenge.",
+      "points": 20,
+      "icon": "trophy"
+    },
+    {
+      "key": "big_bot",
+      "name": "Heavy machinery",
+      "description": "Run a robot built from 50 or more parts.",
+      "points": 15,
+      "icon": "gem"
+    }
+  ],
+  "items": [
+    {
+      "sku": "finish_chrome",
+      "name": "Chrome finish",
+      "description": "Shiny metal on every part.",
+      "kind": "skin",
+      "slot": "part_finish",
+      "rarity": "rare",
+      "price": 150,
+      "preview": "previews/finish_chrome.svg"
+    },
+    {
+      "sku": "finish_neon",
+      "name": "Neon finish",
+      "description": "Glowing edges that pulse while your robot runs.",
+      "kind": "skin",
+      "slot": "part_finish",
+      "rarity": "epic",
+      "price": 200,
+      "preview": "previews/finish_neon.svg"
+    },
+    {
+      "sku": "finish_wood",
+      "name": "Woodgrain finish",
+      "description": "Wood grain on every shape, so it looks hand-built.",
+      "kind": "skin",
+      "slot": "part_finish",
+      "rarity": "uncommon",
+      "price": 100,
+      "preview": "previews/finish_wood.svg"
+    },
+    {
+      "sku": "finish_blueprint",
+      "name": "Blueprint finish",
+      "description": "Blue drafting lines and hatching, like it's still on paper.",
+      "kind": "skin",
+      "slot": "part_finish",
+      "rarity": "common",
+      "price": 80,
+      "preview": "previews/finish_blueprint.svg"
+    },
+    {
+      "sku": "trail_sparks",
+      "name": "Spark trail",
+      "description": "Moving parts throw off orange sparks.",
+      "kind": "trail",
+      "slot": "motion_trail",
+      "rarity": "uncommon",
+      "price": 120,
+      "preview": "previews/trail_sparks.svg"
+    },
+    {
+      "sku": "trail_rainbow",
+      "name": "Rainbow trail",
+      "description": "A rainbow ribbon follows anything that moves.",
+      "kind": "trail",
+      "slot": "motion_trail",
+      "rarity": "epic",
+      "price": 250,
+      "preview": "previews/trail_rainbow.svg"
+    },
+    {
+      "sku": "trail_smoke",
+      "name": "Smoke trail",
+      "description": "Fast parts leave puffs of smoke behind them.",
+      "kind": "trail",
+      "slot": "motion_trail",
+      "rarity": "common",
+      "price": 80,
+      "preview": "previews/trail_smoke.svg"
+    },
+    {
+      "sku": "flame_plasma",
+      "name": "Plasma thrusters",
+      "description": "Thrusters fire a flickering blue jet.",
+      "kind": "effect",
+      "slot": "thruster_flame",
+      "rarity": "rare",
+      "price": 150,
+      "preview": "previews/flame_plasma.svg"
+    },
+    {
+      "sku": "blast_confetti",
+      "name": "Confetti blast",
+      "description": "Bombs and challenge wins burst into confetti.",
+      "kind": "effect",
+      "slot": "blast_effect",
+      "rarity": "uncommon",
+      "price": 100,
+      "preview": "previews/blast_confetti.svg"
+    },
+    {
+      "sku": "bundle_workshop",
+      "name": "Workshop bundle",
+      "description": "Chrome finish, Spark trail and Plasma thrusters for less than buying them separately.",
+      "kind": "bundle",
+      "rarity": "epic",
+      "price": 300,
+      "preview": "previews/bundle_workshop.svg",
+      "bundle": [
+        "finish_chrome",
+        "trail_sparks",
+        "flame_plasma"
+      ]
+    }
+  ]
+}

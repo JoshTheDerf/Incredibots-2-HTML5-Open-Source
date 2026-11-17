@@ -36,6 +36,14 @@ import ColorPickerPanel from "./components/panels/ColorPickerPanel.vue";
 import TutorialPanel from "./components/panels/TutorialPanel.vue";
 import PostReplayPanel from "./components/panels/PostReplayPanel.vue";
 import ScorePanel from "./components/panels/ScorePanel.vue";
+import CloudPanel from "./components/panels/CloudPanel.vue";
+import CommunityPanel from "./components/panels/CommunityPanel.vue";
+import { getItem, loadShared, type CloudItemType } from "./cloudClient";
+import { connectRingStack } from "./ringstack";
+import { startCosmetics, shopRequests, exportLoadout } from "./cosmetics";
+import { startAchievements } from "./achievements";
+import ShopPanel from "./components/panels/ShopPanel.vue";
+import CreditsPanel from "./components/panels/CreditsPanel.vue";
 import { storeToRefs } from "pinia";
 
 // Top-level screen switch. `appMode` is a UI-only ref in gameStore (NOT part of
@@ -126,7 +134,7 @@ watch(
 // (a tap, not a drag) just toggles.
 const inspectorEl = ref<HTMLElement | null>(null);
 const dragOffset = ref<number | null>(null); // px translateY while dragging; null = idle
-const PEEK_H = 34; // visible strip when closed — must match the CSS closed transform
+const PEEK_H = 48; // visible strip when closed — must match the CSS closed transform
 const FLICK = 0.4; // px/ms — above this the drag direction wins over position
 const TAP_SLOP = 6; // px of movement under which the press counts as a tap
 
@@ -188,6 +196,22 @@ function onHandlePointerUp(): void {
 	dragOffset.value = null; // CSS class transform takes over (animated snap)
 }
 
+// ---- Toolbar height -----------------------------------------------------------
+// The toolbar's height varies (it wraps its tool grid at narrow widths), so the
+// overlays positioned below it (inspector, tutorial bubble, hint banner) read
+// its live height from the `--toolbar-h` custom property on .workspace.
+const toolbarEl = ref<HTMLElement | null>(null);
+const toolbarH = ref(84);
+watch(toolbarEl, (el, _old, onCleanup) => {
+	if (!el || typeof ResizeObserver === "undefined") return;
+	const ro = new ResizeObserver(() => {
+		toolbarH.value = Math.ceil(el.getBoundingClientRect().height);
+	});
+	ro.observe(el);
+	onCleanup(() => ro.disconnect());
+});
+const workspaceStyle = computed(() => ({ "--toolbar-h": `${toolbarH.value}px` }));
+
 function openPanel(panel: PanelKey): void {
 	activePanel.value = panel;
 }
@@ -202,6 +226,76 @@ function onAdvancedSandbox(): void {
 
 function closePanel(): void {
 	activePanel.value = null;
+}
+
+// The part inspector's "Looks" section asks for the shop this way.
+watch(shopRequests, () => openPanel("shop"));
+// Exports bake the equipped looks into parts the player built.
+watch(exportLoadout, (v) => game.setCosmeticDefaults(v), { immediate: true });
+
+// Cloud load: CloudPanel emits the item id; App fetches the full record (with
+// the export data string) from the cloud backend and feeds it into the store's
+// existing import path (the same path ImportPanel uses for pasted codes). The
+// cloud stores the opaque export string verbatim, so GameCore decodes it as-is.
+async function loadFromCloud(type: CloudItemType, id: string): Promise<void> {
+	try {
+		const item = await getItem(type, id);
+		if (type === "replays") {
+			await game.importReplay(item.data);
+		} else if (type === "challenges") {
+			await game.importChallenge(item.data);
+		} else {
+			await game.importRobot(item.data);
+		}
+		closePanel();
+	} catch (err) {
+		console.error(`[App] cloud load ${type} failed:`, err);
+		game.notice = (err as Error)?.message || `Could not load that ${type === "replays" ? "replay" : type === "challenges" ? "challenge" : "robot"}.`;
+	}
+}
+
+// Community gallery load: same import path as the player's own saves.
+async function loadFromCommunity(type: CloudItemType, id: string): Promise<void> {
+	try {
+		const { data } = await loadShared(id);
+		if (type === "replays") await game.importReplay(data);
+		else if (type === "challenges") await game.importChallenge(data);
+		else await game.importRobot(data);
+		closePanel();
+	} catch (err) {
+		console.error(`[App] community load ${type} failed:`, err);
+		game.notice = (err as Error)?.message || "Could not load that creation.";
+	}
+}
+
+// ImportPanel "Load from Cloud" → switch to the matching CloudPanel for the
+// current import type (robot/replay/challenge).
+function onImportLoadCloud(): void {
+	if (activePanel.value === "importReplay") {
+		activePanel.value = "cloudReplay";
+	} else {
+		// ImportPanel in App.vue is always robot-mode (challenges use their own
+		// import panels in MainMenu). Default to cloudRobot.
+		activePanel.value = "cloudRobot";
+	}
+}
+
+// CloudPanel "Save..." → switch to ExportPanel so the user can save the current
+// robot/replay/challenge to the cloud.
+function onCloudSave(): void {
+	if (activePanel.value === "cloudReplay") {
+		activePanel.value = "exportReplay";
+	} else if (activePanel.value === "cloudChallenge") {
+		activePanel.value = "exportChallenge";
+	} else {
+		activePanel.value = "export";
+	}
+}
+
+// ScorePanel "Save Replay" → open ExportPanel in replay mode.
+function onScoreSaveReplay(): void {
+	scoreDismissed.value = true;
+	activePanel.value = "exportReplay";
 }
 
 // Escape closes whatever modal/panel is open, mirroring ControllerGame.keyPress's
@@ -233,6 +327,11 @@ function onWindowKeyUp(event: KeyboardEvent): void {
 
 onMounted(() => {
 	window.addEventListener("keyup", onWindowKeyUp);
+	// Connect to RingStack (identity, saves, cosmetics) in the background; the
+	// game never waits on it and stays fully playable offline.
+	void connectRingStack();
+	startCosmetics();
+	startAchievements(game);
 });
 
 onBeforeUnmount(() => {
@@ -252,7 +351,7 @@ onBeforeUnmount(() => {
 			     toolbar and the part-edit panel OVERLAY it, exactly like the
 			     legacy MainEditPanel (top) and PartEditWindow (left) which are
 			     drawn on top of the game view. -->
-			<div class="workspace">
+			<div class="workspace" :style="workspaceStyle">
 				<StagePlaceholder />
 
 				<!-- Uneditable-robot banner (Wave 3a): a loaded robot saved with an
@@ -266,7 +365,7 @@ onBeforeUnmount(() => {
 				<!-- Toolbar pinned to the top, overlaying the canvas. Save Replay
 				     (running/paused) surfaces here; App opens ExportPanel in replay
 				     mode. -->
-				<div class="toolbar-overlay">
+				<div ref="toolbarEl" class="toolbar-overlay">
 					<ToolPalette @save-replay="openPanel('exportReplay')" @open="openPanel" />
 				</div>
 
@@ -313,7 +412,7 @@ onBeforeUnmount(() => {
 				     finishes (challenge.outcome won/failed). ScorePanel reads the
 				     score off game.challenge itself (no props); we only mount it. -->
 				<div v-if="showScore" class="score-overlay">
-					<ScorePanel @close="scoreDismissed = true" />
+					<ScorePanel @close="scoreDismissed = true" @save-replay="onScoreSaveReplay" />
 				</div>
 
 				<!-- Hint-text banners (rotate/resize/condition prompts) + the core
@@ -335,7 +434,7 @@ onBeforeUnmount(() => {
 			@update:open="(v: boolean) => !v && closePanel()"
 		>
 			<template #content>
-				<ImportPanel @close="closePanel" />
+				<ImportPanel @close="closePanel" @load-cloud="onImportLoadCloud" />
 			</template>
 		</UModal>
 
@@ -347,7 +446,7 @@ onBeforeUnmount(() => {
 			@update:open="(v: boolean) => !v && closePanel()"
 		>
 			<template #content>
-				<ImportPanel :insert="true" @close="closePanel" />
+				<ImportPanel :insert="true" @close="closePanel" @load-cloud="onImportLoadCloud" />
 			</template>
 		</UModal>
 
@@ -380,7 +479,7 @@ onBeforeUnmount(() => {
 			@update:open="(v: boolean) => !v && closePanel()"
 		>
 			<template #content>
-				<ImportPanel import-type="replay" @close="closePanel" />
+				<ImportPanel import-type="replay" @close="closePanel" @load-cloud="onImportLoadCloud" />
 			</template>
 		</UModal>
 
@@ -453,10 +552,92 @@ onBeforeUnmount(() => {
 		<UModal
 			:open="activePanel === 'colour'"
 			:ui="{ content: 'ib-modal-content' }"
+			:content="{ onOpenAutoFocus: (e: Event) => e.preventDefault() }"
 			@update:open="(v: boolean) => !v && closePanel()"
 		>
 			<template #content>
-				<ColorPickerPanel @cancel="closePanel" />
+				<ColorPickerPanel @cancel="closePanel" @close="closePanel" />
+			</template>
+		</UModal>
+
+		<!-- Cloud browse — robots (legacy Database.GetRobotData). CloudPanel lists
+		     saved robots from the incredibots-cloud backend; clicking Load fetches
+		     the full record (with the export string) and feeds it to importRobot. -->
+		<UModal
+			:open="activePanel === 'cloudRobot'"
+			:ui="{ content: 'ib-modal-content' }"
+			@update:open="(v: boolean) => !v && closePanel()"
+		>
+			<template #content>
+				<CloudPanel
+					item-type="robots"
+					@load="(id) => loadFromCloud('robots', id)"
+					@save="onCloudSave"
+					@close="closePanel"
+				/>
+			</template>
+		</UModal>
+
+		<!-- Cloud browse — replays (legacy Database.GetReplayData). -->
+		<UModal
+			:open="activePanel === 'cloudReplay'"
+			:ui="{ content: 'ib-modal-content' }"
+			@update:open="(v: boolean) => !v && closePanel()"
+		>
+			<template #content>
+				<CloudPanel
+					item-type="replays"
+					@load="(id) => loadFromCloud('replays', id)"
+					@save="onCloudSave"
+					@close="closePanel"
+				/>
+			</template>
+		</UModal>
+
+		<!-- Cloud browse — challenges (legacy Database.GetChallengeData). -->
+		<UModal
+			:open="activePanel === 'cloudChallenge'"
+			:ui="{ content: 'ib-modal-content' }"
+			@update:open="(v: boolean) => !v && closePanel()"
+		>
+			<template #content>
+				<CloudPanel
+					item-type="challenges"
+					@load="(id) => loadFromCloud('challenges', id)"
+					@save="onCloudSave"
+					@close="closePanel"
+				/>
+			</template>
+		</UModal>
+
+		<!-- Community gallery (RingStack shared creations). -->
+		<UModal
+			:open="activePanel === 'community'"
+			:ui="{ content: 'ib-modal-content' }"
+			@update:open="(v: boolean) => !v && closePanel()"
+		>
+			<template #content>
+				<CommunityPanel @load="loadFromCommunity" @close="closePanel" />
+			</template>
+		</UModal>
+
+		<!-- Cosmetics shop (RingStack items: part finishes, trails, flames, blasts). -->
+		<UModal
+			:open="activePanel === 'shop'"
+			:ui="{ content: 'ib-modal-content' }"
+			@update:open="(v: boolean) => !v && closePanel()"
+		>
+			<template #content>
+				<ShopPanel @close="closePanel" />
+			</template>
+		</UModal>
+		<UModal
+			:open="activePanel === 'credits'"
+			:ui="{ content: 'ib-modal-content' }"
+			@update:open="(v: boolean) => !v && closePanel()"
+		>
+			<template #content>
+				<CreditsPanel @close="closePanel" />
 			</template>
 		</UModal>
 	</UApp>
@@ -514,13 +695,11 @@ onBeforeUnmount(() => {
 	white-space: nowrap;
 }
 
-/* Toolbar overlay — the legacy MainEditPanel was a FULL-WIDTH bar pinned to the
-   very top, tucked UNDER the menu strip. So span the full width and pull the top
-   a few px up behind the menu bar (which is raised above it via z-index in
-   MenuBar.vue) so the toolbar underlaps the menu instead of floating below it. */
+/* Toolbar overlay — a FULL-WIDTH strip hanging from the menu bar (legacy
+   MainEditPanel). Its height is published as --toolbar-h (see script). */
 .toolbar-overlay {
 	position: absolute;
-	top: -14px;
+	top: 0;
 	left: 0;
 	right: 0;
 	z-index: 15;
@@ -533,7 +712,7 @@ onBeforeUnmount(() => {
    overrides this below (.editor-shell.is-mobile .inspector-overlay). */
 .inspector-overlay {
 	position: absolute;
-	top: 96px;
+	top: calc(var(--toolbar-h, 84px) + 8px);
 	left: 6px;
 	bottom: 8px;
 	z-index: 14;
@@ -547,7 +726,7 @@ onBeforeUnmount(() => {
 
 .tutorial-overlay {
 	position: absolute;
-	top: 96px;
+	top: calc(var(--toolbar-h, 84px) + 8px);
 	left: 170px;
 	z-index: 20;
 	pointer-events: auto;
@@ -571,14 +750,6 @@ onBeforeUnmount(() => {
 
 /* ---- Mobile (<=768px / coarse pointer) — desktop above is unchanged ---- */
 
-/* On mobile the palette wraps (no horizontal scroll needed); keep it full width
-   and pulled up to underlap the menu strip, the same way desktop does. */
-.editor-shell.is-mobile .toolbar-overlay {
-	top: -14px;
-	left: 0;
-	right: 0;
-}
-
 /* Inspector becomes a bottom-sheet that slides up from the bottom edge, so it
    overlays the lower canvas instead of the tall left strip. Closed = slid off
    screen. Toggled via .open. */
@@ -591,10 +762,10 @@ onBeforeUnmount(() => {
 	   not rise into the play area (dvh so it tracks the visible mobile viewport).
 	   The pink handle straddles the top and adds a little height on top. */
 	max-height: calc(40dvh + 30px);
-	/* Closed: slide down until only the ~34px handle peeks above the bottom edge
+	/* Closed: slide down until only the ~48px handle peeks above the bottom edge
 	   (PEEK_H in the script — keep in sync). Open: fully up. During a drag an
 	   inline transform overrides both (see dragStyle). */
-	transform: translateY(calc(100% - 34px));
+	transform: translateY(calc(100% - 48px));
 	transition: transform 0.2s ease;
 	/* Column so the handle sits above the panel; centered so the 75vw button is
 	   horizontally centered. overflow visible lets the handle overlap the panel
@@ -622,12 +793,12 @@ onBeforeUnmount(() => {
    owns the vertical drag, so disable browser touch panning on it. */
 .editor-shell.is-mobile .sheet-handle {
 	width: 75vw;
-	height: 30px;
-	min-height: 30px;
+	/* A full 44px touch target. */
+	height: 44px;
+	min-height: 44px;
 	padding: 0;
-	/* Sit lower onto the panel so the button overlaps its top border more
-	   (~8px more than the previous -12px). */
-	margin-bottom: -20px;
+	/* Overlap the panel's top edge. */
+	margin-bottom: -26px;
 	z-index: 2;
 	font-size: 13px;
 	touch-action: none;
@@ -644,7 +815,7 @@ onBeforeUnmount(() => {
 .editor-shell.is-mobile .tutorial-overlay {
 	left: 8px;
 	right: 8px;
-	top: 60px;
+	top: calc(var(--toolbar-h, 84px) + 6px);
 }
 </style>
 
@@ -655,10 +826,16 @@ onBeforeUnmount(() => {
    wrapper's chrome and let it size to content. */
 .ib-modal-content {
 	width: auto;
-	max-width: none;
+	max-width: calc(100vw - 1rem);
 	background: transparent;
 	border: none;
 	box-shadow: none;
-	padding: 0;
+	border-radius: 0;
+	/* Room for the panel's outline ring + drop shadow inside the clip box, and
+	   scrolling (instead of clipping) for panels taller than a small phone. */
+	padding: 6px 6px 12px;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 </style>

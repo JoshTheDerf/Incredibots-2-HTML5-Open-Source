@@ -165,9 +165,9 @@ export class b2World
 			return;
 		}
 
-		// Detach from any controllers (2.1a b2World.DestroyBody backport for the
-		// IB3 water controllers — bombs destroy bodies mid-sim, and a dangling
-		// controller edge would keep applying forces to a dead body).
+		// Detach from any controllers (as Box2DFlash 2.1a's DestroyBody does).
+		// Bombs destroy bodies mid-sim, and a dangling controller edge would
+		// keep applying forces to a dead body.
 		var ce:b2ControllerEdge | null = b.m_controllerList;
 		while (ce)
 		{
@@ -429,11 +429,10 @@ export class b2World
 		return this.m_gravity;
 	}
 
-	// --- Controllers (Box2DFlash 2.1a backport for the IB3 water physics) ---
-	// A minimal port of the 2.1a controller framework: controllers registered
-	// here are stepped at the top of Solve() — exactly where 2.1a steps them
-	// (ib3-decompiled/scripts/Box2D/Dynamics/b2World.as Solve:785-790), i.e.
-	// forces are applied after collision detection and before island solving.
+	// --- Controllers (backported from Box2DFlash 2.1a) ---
+	// Controllers registered here are stepped at the top of Solve(), as in
+	// Box2DFlash 2.1a: their forces are applied after collision detection and
+	// before island solving. Used by the water controller.
 
 	/// Add a controller to the world (2.1a b2World.AddController).
 	public AddController(c:b2Controller) : b2Controller
@@ -577,9 +576,7 @@ export class b2World
 
 		this.m_positionIterationCount = 0;
 
-		// Step all controllers (2.1a b2World.Solve backport: controllers apply
-		// their forces at the top of Solve, before island solving — see the
-		// AddController comment).
+		// Step all controllers (see the AddController comment).
 		for (var ctrl:b2Controller | null = this.m_controllerList; ctrl; ctrl = ctrl.m_next)
 		{
 			ctrl.Step(step);
@@ -1387,7 +1384,7 @@ export class b2World
 	public m_contactCount:number;
 	public m_jointCount:number;
 
-	// Controller list (2.1a backport for the IB3 water controllers).
+	// Controller list (Box2DFlash 2.1a controller framework backport).
 	public m_controllerList:b2Controller | null = null;
 	public m_controllerCount:number = 0;
 

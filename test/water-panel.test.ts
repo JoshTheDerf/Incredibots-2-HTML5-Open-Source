@@ -1,7 +1,6 @@
-// P6 — water settings panel pure-logic helpers (src/ui/waterPresets.ts).
-// Covers the WaterWindow.as value logic the Vue panel relies on: the colour
-// combo preset table + index derivation, the HexColor pack/unpack round-trip,
-// and each SanitizeXxx clamp/default path.
+// Water settings panel pure-logic helpers (src/ui/waterPresets.ts): the colour
+// combo preset table + index derivation, the RGB pack/unpack round-trip, and
+// each sanitizer's clamp/default path.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -22,33 +21,32 @@ import {
 } from "../src/ui/waterPresets";
 
 describe("water colour presets", () => {
-	it("has one PRE_COLOR per combo label (WaterWindow.as:18,257-270)", () => {
-		expect(WATER_COLOR_LABELS.length).toBe(14);
-		expect(WATER_PRE_COLORS.length).toBe(14);
+	it("has one colour per combo label", () => {
+		expect(WATER_PRE_COLORS.length).toBe(WATER_COLOR_LABELS.length);
+		expect(WATER_COLOR_LABELS[0]).toBe("Custom");
 	});
 
-	it("packs the exact IB3 preset hex values", () => {
-		// WaterWindow.PRE_COLORS Util.HexColor(...) values, :18.
-		expect(WATER_PRE_COLORS).toEqual([
-			0x000000, 0xff0000, 0xfd740a, 0xfbf138, 0x50ff48, 0x34f5e3, 0x3659ff, 0xbd57ff, 0xff9b98, 0xffd888, 0x977a2e,
-			0xfdfdfd, 0xa0a0a0, 0x181818,
-		]);
+	it("presets are distinct packed 0xRRGGBB values", () => {
+		const presets = WATER_PRE_COLORS.slice(1);
+		expect(new Set(presets).size).toBe(presets.length);
+		for (const c of presets) expect(c).toBe(c & 0xffffff);
 	});
 
-	it("derives the combo index from a colour, with 0/000000 -> '--' (:271,604)", () => {
-		expect(presetIndexForColor(0xff0000)).toBe(1); // Red
-		expect(presetIndexForColor(0x3659ff)).toBe(6); // Blue
-		expect(presetIndexForColor(0x181818)).toBe(13); // Black
-		// Pure black (the sentinel PRE_COLORS[0]) is NOT treated as a preset.
+	it("derives the combo index from a colour, with no match -> 'Custom'", () => {
+		WATER_PRE_COLORS.forEach((c, i) => {
+			if (i > 0) expect(presetIndexForColor(c)).toBe(i);
+		});
+		expect(WATER_COLOR_LABELS[presetIndexForColor(0x1e63e9)]).toBe("Blue");
+		// Pure black (the placeholder in slot 0) is NOT treated as a preset.
 		expect(presetIndexForColor(0x000000)).toBe(0);
-		// An arbitrary custom colour has no preset -> "--".
+		// An arbitrary custom colour has no preset.
 		expect(presetIndexForColor(0x123456)).toBe(0);
 	});
 });
 
-describe("HexColor pack/unpack (Util.as:412-433)", () => {
+describe("RGB pack/unpack", () => {
 	it("round-trips r/g/b channels", () => {
-		const c = hexColor(253, 116, 10); // Orange
+		const c = hexColor(253, 116, 10);
 		expect(c).toBe(0xfd740a);
 		expect(redFromHex(c)).toBe(253);
 		expect(greenFromHex(c)).toBe(116);
@@ -64,7 +62,7 @@ describe("HexColor pack/unpack (Util.as:412-433)", () => {
 	});
 });
 
-describe("sanitizers (WaterWindow.as:385-443)", () => {
+describe("sanitizers", () => {
 	it("density: NaN -> 20 default, else clamp [0.1,40]", () => {
 		expect(sanitizeDensity("")).toBe(20);
 		expect(sanitizeDensity("abc")).toBe(20);

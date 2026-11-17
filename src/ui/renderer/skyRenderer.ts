@@ -1,8 +1,7 @@
 // Renderer-only sky / background — a faithful port of src/Game/Graphics/Sky.ts.
 //
 // Sky.ts is coupled to the legacy Controller (it calls cont.addChild /
-// World2ScreenX / GetPhysScale / IsPaused / GetMinX etc. and pulls cloud
-// textures from the Pixi-bound Resource). Rather than construct a fake
+// World2ScreenX / GetPhysScale / IsPaused / GetMinX etc.). Rather than construct a fake
 // Controller adapter, this module replicates Sky.ts's EXACT constants and
 // cloud/star math against the GameCore sandbox state + camera, painting into a
 // Pixi Container that GameCanvas mounts BEHIND the world (Draw) sprite.
@@ -11,27 +10,69 @@
 // (Math.random at build time — Sky.ts:62-102) never enters the deterministic
 // sim / replay (spec §7.5). The core knows nothing about this.
 
-import { Assets, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Container, Graphics, GraphicsContext, Sprite } from "pixi.js";
 import { Gradient } from "../../Game/Graphics/Gradient";
 import { Util } from "../../General/Util";
 import type { CameraState, SandboxState } from "../../core";
 import { worldToScreenX as w2sX, worldToScreenY as w2sY } from "./sceneRenderer";
 
-import cCloud0 from "../../../resource/cloud_0.png";
-import cCloud1 from "../../../resource/cloud_1.png";
-import cCloud2 from "../../../resource/cloud_2.png";
-import cCloud3 from "../../../resource/cloud_3.png";
-import cCloud4 from "../../../resource/cloud_4.png";
-import cCloud5 from "../../../resource/cloud_5.png";
-import cCloud6 from "../../../resource/cloud_6.png";
-import cCloud7 from "../../../resource/cloud_7.png";
-import cCloud8 from "../../../resource/cloud_8.png";
-import cCloud9 from "../../../resource/cloud_9.png";
-
-const CLOUD_URLS = [
-	cCloud0, cCloud1, cCloud2, cCloud3, cCloud4,
-	cCloud5, cCloud6, cCloud7, cCloud8, cCloud9,
+// Ten procedural cloud shapes, drawn with Pixi Graphics (Botsmith ships no
+// cloud bitmaps). Each variant has a nominal pixel size at the reference zoom
+// (scale 90), so on-screen sizes keep the same ballpark as the classic sky.
+const CLOUD_SIZES: readonly [number, number][] = [
+	[320, 116], [240, 112], [180, 92], [240, 120], [186, 72],
+	[340, 128], [222, 76], [494, 140], [398, 132], [754, 224],
 ];
+
+/** Tiny deterministic PRNG so each variant always has the same silhouette. */
+function mulberry32(seed: number): () => number {
+	let a = seed >>> 0;
+	return () => {
+		a = (a + 0x6d2b79f5) >>> 0;
+		let t = a;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+/**
+ * A flat-bottomed cumulus: a row of overlapping puffs (bigger in the middle)
+ * over a rounded base, with a soft blue under-shadow. Drawn in local space
+ * (0..w, 0..h).
+ */
+function buildCloudContext(variant: number): GraphicsContext {
+	const [w, h] = CLOUD_SIZES[variant];
+	const rnd = mulberry32(0x5eed + variant * 977);
+	const base = h * 0.3; // height of the flat base band
+	const puffs: { x: number; y: number; r: number }[] = [];
+	const n = 3 + Math.round((w / h) * 1.2 + rnd() * 2);
+	for (let i = 0; i < n; i++) {
+		const u = (i + 0.5) / n; // 0..1 across the cloud
+		const bulge = Math.sin(u * Math.PI); // tallest in the middle
+		const r = h * (0.22 + 0.26 * bulge + rnd() * 0.08);
+		const x = w * (0.1 + 0.8 * u) + (rnd() - 0.5) * w * 0.05;
+		const y = h - base - r * 0.55 + (rnd() - 0.5) * h * 0.06;
+		puffs.push({ x, y, r });
+	}
+	const ctx = new GraphicsContext();
+	const draw = (dy: number) => {
+		ctx.roundRect(w * 0.05, h - base + dy - base * 0.5, w * 0.9, base, base / 2);
+		for (const p of puffs) ctx.circle(p.x, p.y + dy, p.r);
+	};
+	draw(h * 0.06);
+	ctx.fill({ color: 0xc8dcf2, alpha: 0.9 });
+	draw(0);
+	ctx.fill({ color: 0xffffff, alpha: 0.97 });
+	return ctx;
+}
+
+let cloudContexts: GraphicsContext[] | null = null;
+/** Shared (lazily built, never destroyed) cloud geometry, one per variant. */
+function getCloudContexts(): GraphicsContext[] {
+	if (!cloudContexts) cloudContexts = CLOUD_SIZES.map((_, i) => buildCloudContext(i));
+	return cloudContexts;
+}
 
 // Gradient stops indexed by background type 0-5 (Sky.ts:10-25).
 const TOP_COLOURS = ["#43B0F7", "#171717", "#292935", "#22243C", "#BE4A3C", "#4790EC"];
@@ -46,31 +87,19 @@ export class SkyRenderer {
 	private skyType = -1;
 	private numClouds = 0;
 	private gradient: Sprite | null = null;
-	// type 0 (SKY): per-cloud sprites + parallel position/velocity arrays (Sky.ts).
-	private clouds: Sprite[] = [];
+	// type 0 (SKY): per-cloud graphics + parallel position/velocity arrays (Sky.ts).
+	private clouds: Graphics[] = [];
+	private cloudSizes: [number, number][] = [];
 	private cloudPositions: { x: number; y: number }[] = [];
 	private cloudVelocities: number[] = [];
 	// type 1 (SPACE): a single Graphics of stars.
 	private starsGfx: Graphics | null = null;
 
-	private cloudTextures: Texture[] = [];
-	private cloudsLoaded = false;
-
 	// Cache the sandbox key we built for so rebuilds only happen on change.
 	private builtKey = "";
 
-	/**
-	 * Preload the 10 cloud textures via Assets.load (Pixi v8 requires assets be
-	 * loaded into the cache before Sprite sizing works). Once resolved, force the
-	 * next build() to rebuild so the SKY clouds pick up the real textures.
-	 */
-	async preload(): Promise<void> {
-		if (this.cloudsLoaded) return;
-		const loaded = await Promise.all(CLOUD_URLS.map((u) => Assets.load(u)));
-		this.cloudTextures = loaded as Texture[];
-		this.cloudsLoaded = true;
-		this.builtKey = ""; // invalidate so the next build() rebuilds with textures
-	}
+	/** Kept for API compatibility: clouds are procedural, nothing to load. */
+	async preload(): Promise<void> {}
 
 	/**
 	 * (Re)build the sky for the given sandbox settings + bounds. Cheap no-op if
@@ -117,10 +146,11 @@ export class SkyRenderer {
 			this.numClouds = Math.min((maxX - minX) / 10.0, 15);
 			for (let i = 0; i < this.numClouds; i++) {
 				const rand = Math.floor(Math.random() * 10);
-				const tex = this.cloudTexture(rand >= 9 ? 9 : rand);
-				const cloud = new Sprite(tex);
+				const variant = rand >= 9 ? 9 : rand;
+				const cloud = new Graphics(getCloudContexts()[variant]);
 				this.view.addChild(cloud);
 				this.clouds.push(cloud);
+				this.cloudSizes.push(CLOUD_SIZES[variant] as [number, number]);
 				this.cloudPositions.push({
 					x: Util.RangedRandom(minX - 5, maxX + 5),
 					y: Util.RangedRandom(-15, 6),
@@ -147,10 +177,6 @@ export class SkyRenderer {
 		}
 	}
 
-	private cloudTexture(index: number): Texture {
-		return this.cloudTextures[index] ?? Texture.EMPTY;
-	}
-
 	/**
 	 * Per-frame reposition/rescale + cloud drift, faithful to Sky.Update
 	 * (Sky.ts:111-141). `paused` mirrors !IsPaused() gating of the drift.
@@ -168,15 +194,17 @@ export class SkyRenderer {
 		if (this.skyType === 0) {
 			for (let i = 0; i < this.clouds.length; i++) {
 				const c = this.clouds[i];
-				// Rescale with zoom (Sky.ts:115-116): texture size * scale / 90.
-				c.width = (c.texture.width * cam.scale) / 90;
-				c.height = (c.texture.height * cam.scale) / 90;
+				// Rescale with zoom (Sky.ts:115-116): nominal size * scale / 90.
+				const k = cam.scale / 90;
+				c.scale.set(k);
+				const cw = this.cloudSizes[i][0] * k;
+				const ch = this.cloudSizes[i][1] * k;
 				if (!paused) {
 					this.cloudPositions[i].x -= this.cloudVelocities[i];
 					if (this.cloudPositions[i].x < bounds.minX - 5) this.cloudPositions[i].x = bounds.maxX + 5;
 				}
-				c.x = w2sX(this.cloudPositions[i].x, cam, canvasW) - c.width / 2;
-				c.y = w2sY(this.cloudPositions[i].y, cam, canvasH) - c.height / 2;
+				c.x = w2sX(this.cloudPositions[i].x, cam, canvasW) - cw / 2;
+				c.y = w2sY(this.cloudPositions[i].y, cam, canvasH) - ch / 2;
 			}
 		} else if (this.skyType === 1 && this.starsGfx) {
 			// Stars scale + anchor to (minX-5, minY-5) (Sky.ts:118-122, 137-138).
@@ -192,15 +220,16 @@ export class SkyRenderer {
 		// Destroy what this renderer OWNS, not just detach it. The gradient's
 		// canvas-backed texture is created fresh per build() (Gradient.
 		// getLinearGradientTexture), so it must die with the sprite or every
-		// background change leaks a GPU texture. Cloud sprites SHARE the preloaded
-		// cloudTextures (Assets cache owns those), so only the sprites are
-		// destroyed; the stars Graphics owns its geometry.
+		// background change leaks a GPU texture. Cloud Graphics SHARE the module's
+		// cloud contexts, so destroy them without their context; the stars
+		// Graphics owns its geometry.
 		this.gradient?.destroy({ texture: true, textureSource: true });
-		for (const c of this.clouds) c.destroy();
+		for (const c of this.clouds) c.destroy({ context: false });
 		this.starsGfx?.destroy();
 		this.view.removeChildren();
 		this.gradient = null;
 		this.clouds = [];
+		this.cloudSizes = [];
 		this.cloudPositions = [];
 		this.cloudVelocities = [];
 		this.starsGfx = null;

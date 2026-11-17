@@ -150,9 +150,7 @@ export class b2SeparationFunction
 			localPointA2 = this.m_proxyA.GetVertex(cache.indexA[1]);
 			localPointB1 = this.m_proxyB.GetVertex(cache.indexB[0]);
 			localPointB2 = this.m_proxyB.GetVertex(cache.indexB[1]);
-			// pA = b2Math.MulX(transformA, localPointA) — dead in decompiled source (localPointA null here, result unused)
 			dA = b2Math.MulMV(transformA.R, b2Math.SubtractVV(localPointA2, localPointA1));
-			// pB = b2Math.MulX(transformB, localPointB) — dead in decompiled source (localPointB null here, result unused)
 			dB = b2Math.MulMV(transformB.R, b2Math.SubtractVV(localPointB2, localPointB1));
 			a = dA.x * dA.x + dA.y * dA.y;
 			e = dB.x * dB.x + dB.y * dB.y;

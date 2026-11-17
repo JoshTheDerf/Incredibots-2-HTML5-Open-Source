@@ -32,13 +32,13 @@ const themeIndex = ref(sb.terrainTheme);
 const bgIndex = ref(sb.background);
 
 // UI defaults 125/125/255 when the stored solid colour is the 0/0/0 default,
-// matching AdvancedSandboxWindow's text-field defaults (:195,203,211).
+// matching AdvancedSandboxWindow's text-field defaults.
 const redValue = ref(sb.backgroundR || 125);
 const greenValue = ref(sb.backgroundG || 125);
 const blueValue = ref(sb.backgroundB || 255);
 
 const gravity = ref(sb.gravity);
-// IB3 superset: horizontal gravity (m/s^2, may be negative = leftward) and the
+// Horizontal gravity (m/s^2, may be negative = leftward) and the
 // restitution combine mode. Both default to the classic IB2 behaviour (0 / Highest).
 const gravityX = ref(sb.gravityX);
 const restitutionLabels = ["Highest", "Average", "Product", "Sqrt", "Sin", "Sqrt-Average"];
@@ -52,7 +52,7 @@ const restitutionLabel = computed({
 // the default) | 1 = IB3 (2.1a) | 2 = Box2D 3 (beta, box2d3-wasm). Seeded from
 // the current sandbox; applied on Okay, taking effect at the next play (like
 // gravity).
-const engineLabels = ["IB2 (classic · 2.0)", "IB3 (2.1a)", "Box2D 3 (beta)"];
+const engineLabels = ["Classic (Box2D 2.0)", "Extended (Box2D 2.1a)", "Box2D 3 (beta)"];
 const engineIndex = ref(sb.physicsEngine >= 2 ? 2 : sb.physicsEngine >= 1 ? 1 : 0);
 const engineLabel = computed({
 	get: () => engineLabels[engineIndex.value] ?? engineLabels[0],
@@ -103,7 +103,7 @@ const bgLabel = computed({
 });
 
 // Only editable when "Solid Color" is selected, matching the legacy
-// bgBoxChanged() enable/disable behaviour.
+// bgBoxChanged enable/disable behaviour.
 const isSolidColour = computed(() => bgIndex.value === 6);
 
 function clampGravity(n: number): number {
@@ -238,7 +238,7 @@ function onCancel(): void {
 				/>
 			</div>
 
-			<!-- IB3 superset: horizontal gravity (negative = leftward). -->
+			<!-- Horizontal gravity (negative = leftward). -->
 			<div class="gravity-block">
 				<label class="field-label gravity-label">Gravity X:</label>
 				<USlider
@@ -259,7 +259,7 @@ function onCancel(): void {
 				/>
 			</div>
 
-			<!-- IB3 superset: restitution (bounce) combine mode. -->
+			<!-- Restitution (bounce) combine mode. -->
 			<div class="field-row">
 				<label class="field-label" for="sandbox-restitution">Bounce mode:</label>
 				<USelect id="sandbox-restitution" v-model="restitutionLabel" :items="restitutionLabels" size="sm" />
@@ -385,12 +385,12 @@ function onCancel(): void {
 }
 
 .ok-btn {
-	width: 150px;
+	min-width: 150px;
 	font-size: 15px;
 }
 
 .cancel-btn {
-	width: 100px;
+	min-width: 100px;
 	font-size: 13px;
 }
 </style>

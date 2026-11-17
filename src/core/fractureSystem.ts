@@ -886,6 +886,7 @@ export class FractureSystem {
 		frag.graphicType = parent.graphicType;
 		frag.borderOpacity = parent.borderOpacity;
 		frag.scaleToZoom = parent.scaleToZoom;
+		frag.cosmetics = parent.cosmetics;
 		frag.fragility = fragility;
 		// A fragment is a transient sim body, never user-edited — mark non-editable
 		// so Polygon.Init does NOT flag it as a bullet. A spray of overlapping BULLET

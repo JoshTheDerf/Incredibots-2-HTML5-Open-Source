@@ -19,13 +19,13 @@
 // an OK button that calls game.dismissNotice() — surfacing M1's messages.
 import { computed } from "vue";
 import { useGameStore } from "../gameStore";
+import { tutorialControlText } from "../../core/tutorials";
 import IbButton from "./IbButton.vue";
 import { frameTextures } from "../assets";
 
 const game = useGameStore();
 
-// Supply the parchment frame texture the .ib-panel border-image needs (same
-// pattern as PartInspectorFull), so the notice dialog matches the other panels.
+// Legacy panel-frame binding (harmless; the frame is CSS now — see assets.ts).
 const panelStyle = { "--ib-panel-src": `url(${frameTextures.panelFrameCream})` };
 
 // Exact legacy hint strings (ControllerGame.ts:244/252/260/270/279/288).
@@ -66,6 +66,17 @@ const hintText = computed<string | null>(() => {
 	return null;
 });
 
+// Driving-tutorial control text, shown ONLY while that tutorial is playing —
+// the legacy `controlText.visible = !paused` toggle (ControllerTank.ts:308 &
+// friends). Independent of `hintText` (which is editing-only), so the two banners
+// never appear together.
+const controlText = computed<string | null>(() => {
+	if (game.sim.phase !== "running") return null;
+	const tut = game.tutorial;
+	if (!tut?.active) return null;
+	return tutorialControlText(tut.levelIndex);
+});
+
 const notice = computed(() => game.notice);
 
 function dismiss(): void {
@@ -77,6 +88,9 @@ function dismiss(): void {
 	<div class="hint-overlay">
 		<!-- Centered hint banner near the top of the stage (legacy y≈102). -->
 		<div v-if="hintText" class="hint-banner">{{ hintText }}</div>
+
+		<!-- Driving-tutorial control instructions, shown while that tutorial plays. -->
+		<div v-if="controlText" class="hint-banner control-text">{{ controlText }}</div>
 
 		<!-- Core message / play-refused dialog. Interactive (OK button). -->
 		<div v-if="notice" class="notice-dialog ib-panel" :style="panelStyle">
@@ -99,10 +113,11 @@ function dismiss(): void {
 /* Centered banner near the top — mirrors the legacy centred Text at y≈102. */
 .hint-banner {
 	position: absolute;
-	top: 96px;
+	top: calc(var(--toolbar-h, 84px) + 10px);
 	left: 50%;
 	transform: translateX(-50%);
-	max-width: 640px;
+	max-width: min(640px, calc(100% - 24px));
+	box-sizing: border-box;
 	padding: 6px 14px;
 	text-align: center;
 	font-family: Arial, Helvetica, sans-serif;
@@ -115,6 +130,13 @@ function dismiss(): void {
 	pointer-events: none;
 }
 
+/* Tutorial control text: same banner look, but honour the embedded newlines
+   (legacy control strings hard-wrap with \n) and allow a wider line. */
+.control-text {
+	white-space: pre-line;
+	max-width: min(720px, calc(100% - 24px));
+}
+
 /* Small centered dialog for core messages (play-refused / limits). */
 .notice-dialog {
 	position: absolute;
@@ -122,8 +144,8 @@ function dismiss(): void {
 	left: 50%;
 	transform: translate(-50%, -50%);
 	pointer-events: auto;
-	min-width: 260px;
-	max-width: 380px;
+	min-width: min(260px, calc(100% - 24px));
+	max-width: min(380px, calc(100% - 24px));
 	padding: 18px 20px 16px;
 	display: flex;
 	flex-direction: column;

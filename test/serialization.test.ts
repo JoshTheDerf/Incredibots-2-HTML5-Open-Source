@@ -177,7 +177,7 @@ describe("encodeRobot -> decodeRobot round-trip preserves geometry/props/counts"
 
 	// REGRESSION (H6): a joint/thruster whose part reference index is stored must
 	// index the SAME reordered (shapes-first) array the decoder reads back, NOT the
-	// original input array (Database.PutPartsIntoByteArray :1938-1949 scans
+	// original input array (Database.PutPartsIntoByteArray scans
 	// `partsToStore`). If a joint appears in the input array BEFORE one of the shapes
 	// it connects, the two orderings disagree: the shape's index in the original
 	// `parts` array (2) differs from its index in the reordered `partsToStore` (1).
@@ -230,7 +230,7 @@ describe("encodeRobot -> decodeRobot round-trip preserves geometry/props/counts"
 	});
 });
 
-describe("Jaybit byte format (Database.as ExportRobot :2081-2107)", () => {
+describe("Headered byte format", () => {
 	it("export string is valid base64 that zlib-inflates to the documented header", async () => {
 		const zlib = await import("node:zlib");
 		const str = await encodeRobot(sampleRobot(), undefined, "MyBot", "desc");
@@ -238,7 +238,7 @@ describe("Jaybit byte format (Database.as ExportRobot :2081-2107)", () => {
 		const compressed = Buffer.from(str, "base64");
 		const raw = zlib.inflateSync(compressed);
 
-		// Header layout (Wave 3a, matching Jaybit's ExportRobot):
+		// Header layout (Wave 3a, matching ExportRobot):
 		//   UTF "kezcuvwistoup", UTF "<version> ibro", UTF name, UTF desc,
 		//   int shared=1, int expo+2 (default 1+2=3), int prop=0, ...
 		// writeUTF = u16 length prefix + bytes.
@@ -256,7 +256,7 @@ describe("Jaybit byte format (Database.as ExportRobot :2081-2107)", () => {
 		expect(readUTF()).toBe("desc");
 
 		// Three big-endian int32 header fields.
-		expect(raw.readInt32BE(pos)).toBe(1); // shared (Jaybit always writes 1)
+		expect(raw.readInt32BE(pos)).toBe(1); // shared (always writes 1)
 		expect(raw.readInt32BE(pos + 4)).toBe(EXPO_PUBLIC_EDITABLE + 2); // exposure
 		expect(raw.readInt32BE(pos + 8)).toBe(0); // prop
 	});

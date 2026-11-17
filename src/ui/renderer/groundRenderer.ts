@@ -1,28 +1,24 @@
-// Renderer-only static terrain visual — a faithful port of the `sGround`
-// Graphics drawn by src/Game/ControllerSandbox.ts (BuildGround, :205-565, plus
-// the DrawGroundCircle / DrawGroundOutlineCircle / DrawRock / DrawRocksForBox
-// helpers, :720-815, and the per-frame reposition in Update, :817-888).
+// Renderer-only sandbox terrain, drawn in Botsmith's toy style: flat colour
+// bodies with a soft top-to-bottom shade, a scalloped "turf" band on the
+// walkable surface, a gloss highlight and darker lip (like the UI buttons), a
+// few theme details (pebbles, strata, grass blades, sand ripples, craters) and
+// an ink outline that stays the same thickness on screen at every zoom.
 //
-// The legacy game builds this grass/dirt gradient fill + end-cap outline circles
-// + rocks ONCE into a single Graphics (sGround) in a LOCAL pixel space, adds it
-// to the display list, then every frame re-anchors/re-scales it by setting
-// sGround.width = World2ScreenX(W) - World2ScreenX(0) (which makes Pixi compute
-// scale.x = targetWidthPx / localContentWidth), copies scale.y = scale.x, and
-// sets sGround.x/y = World2Screen(leftAnchor, topAnchor). The core owns only the
-// invisible collision bodies (src/core/sandboxEnvironment.ts, drawAnyway=false);
-// this module is the purely-cosmetic fill that sits on top of them.
+// The core owns only the invisible collision bodies (src/core/sandboxEnvironment.ts,
+// drawAnyway=false); this module is the purely cosmetic visual on top of them.
+// Geometry is built in a LOCAL pixel space with the same layout the original
+// IncrediBots 2 ground used (ControllerSandbox.BuildGround), so it lines up with
+// those bodies: each frame the view is scaled by
+// targetWidthPx / localWidth and anchored at World2Screen(leftX, topY). The
+// scale comes from the fixed `localWidth`, never from the drawn bounds, so
+// decorations can't shift the alignment.
 //
-// It follows skyRenderer.ts's conventions: a public `view` Container, a
-// build(sandbox) that rebuilds geometry only when the keyed settings change, and
-// an update(camera, canvasW, canvasH) that repositions/rescales each frame.
-//
-// The rock randomness (BOX only, via Util.RangedRandom / Math.random) is cosmetic
-// renderer-local jitter and never enters the deterministic sim — matching Sky's
-// build-time Math.random. LAND uses the legacy's fixed DrawRock(...) list verbatim.
+// Follows skyRenderer.ts's conventions: a public `view` Container, build(sandbox)
+// that only rebuilds when the keyed settings change, and update(camera, w, h).
+// Decoration randomness is a fixed-seed PRNG: renderer-local, stable across
+// redraws, and never part of the deterministic sim.
 
-import { Container, Graphics, Matrix } from "pixi.js";
-import { Gradient } from "../../Game/Graphics/Gradient";
-import { Util } from "../../General/Util";
+import { Container, FillGradient, Graphics } from "pixi.js";
 import type { CameraState, SandboxState } from "../../core";
 import { worldToScreenX as w2sX, worldToScreenY as w2sY } from "./sceneRenderer";
 
@@ -31,477 +27,369 @@ import { worldToScreenX as w2sX, worldToScreenY as w2sY } from "./sceneRenderer"
 const SIZE_SMALL = 0;
 const SIZE_MEDIUM = 1;
 const SIZE_LARGE = 2;
-const SIZE_XLARGE = 3; // IB3 Ground.XLARGE
+const SIZE_XLARGE = 3;
 const TERRAIN_LAND = 0;
 const TERRAIN_BOX = 1;
 // TERRAIN_EMPTY = 2 draws nothing.
-const TERRAIN_ISLAND = 3; // IB3 Ground.ISLAND — rendered like LAND (centered platform).
+const TERRAIN_ISLAND = 3; // drawn like LAND (centred platform).
 
-// --- Theme colour arrays, ported verbatim from ControllerSandbox.ts:15-25. ---
-// Indexed by terrainTheme (0 grass, 1 dirt, 2 sand, 3 rock, 4 snow, 5 moon, 6 mars).
-const terrainTopColours: string[] = [
-	"#65CD4E",
-	Util.HexColourString(191, 131, 83),
-	Util.HexColourString(214, 189, 100),
-	Util.HexColourString(181, 197, 201),
-	Util.HexColourString(224, 238, 253),
-	Util.HexColourString(198, 196, 205),
-	Util.HexColourString(249, 172, 101),
-];
-const terrainBottomColours: string[] = [
-	"#5AC043",
-	Util.HexColourString(155, 89, 38),
-	Util.HexColourString(187, 163, 78),
-	Util.HexColourString(156, 171, 175),
-	Util.HexColourString(159, 196, 239),
-	Util.HexColourString(160, 158, 171),
-	Util.HexColourString(240, 70, 45),
-];
-const terrainTopOutlines: string[] = [
-	"#2DA12E",
-	Util.HexColourString(144, 99, 62),
-	Util.HexColourString(185, 163, 86),
-	Util.HexColourString(153, 166, 169),
-	Util.HexColourString(247, 251, 255),
-	Util.HexColourString(139, 138, 144),
-	Util.HexColourString(177, 102, 46),
-];
-const terrainBottomOutlines: string[] = [
-	"#2DA12E",
-	Util.HexColourString(117, 67, 29),
-	Util.HexColourString(161, 141, 67),
-	Util.HexColourString(132, 144, 148),
-	Util.HexColourString(247, 251, 255),
-	Util.HexColourString(115, 114, 122),
-	Util.HexColourString(171, 59, 34),
-];
-const rock1TopColours: string[] = [
-	"#8EDB82",
-	Util.HexColourString(210, 157, 111),
-	Util.HexColourString(219, 206, 135),
-	Util.HexColourString(178, 187, 191),
-	Util.HexColourString(217, 230, 245),
-	Util.HexColourString(180, 180, 189),
-	Util.HexColourString(194, 130, 87),
-];
-const rock1BottomColours: string[] = [
-	"#7FBF72",
-	Util.HexColourString(183, 133, 96),
-	Util.HexColourString(190, 176, 119),
-	Util.HexColourString(164, 173, 174),
-	Util.HexColourString(201, 210, 225),
-	Util.HexColourString(158, 158, 167),
-	Util.HexColourString(172, 114, 77),
-];
-const rock2TopColours: string[] = [
-	"#80D970",
-	Util.HexColourString(206, 148, 90),
-	Util.HexColourString(215, 202, 116),
-	Util.HexColourString(169, 177, 182),
-	Util.HexColourString(204, 217, 236),
-	Util.HexColourString(170, 165, 179),
-	Util.HexColourString(197, 115, 66),
-];
-const rock2BottomColours: string[] = [
-	"#6DBE5D",
-	Util.HexColourString(183, 122, 72),
-	Util.HexColourString(188, 175, 97),
-	Util.HexColourString(153, 162, 166),
-	Util.HexColourString(183, 196, 217),
-	Util.HexColourString(149, 145, 154),
-	Util.HexColourString(175, 103, 58),
-];
-const rock3TopColours: string[] = [
-	"#70C160",
-	Util.HexColourString(207, 150, 92),
-	Util.HexColourString(216, 203, 117),
-	Util.HexColourString(173, 182, 186),
-	Util.HexColourString(205, 217, 237),
-	Util.HexColourString(172, 168, 181),
-	Util.HexColourString(198, 121, 69),
-];
-const rock3BottomColours: string[] = [
-	"#63AB52",
-	Util.HexColourString(184, 123, 76),
-	Util.HexColourString(189, 176, 98),
-	Util.HexColourString(157, 166, 170),
-	Util.HexColourString(186, 198, 218),
-	Util.HexColourString(148, 148, 157),
-	Util.HexColourString(179, 105, 57),
-];
-const rockOutlines: number[] = [0x6bb05a, 0xa66b52, 0xb1a058, 0x98a4a8, 0xbdcbd7, 0x94939d, 0xba643d];
+/** Botsmith ink (--bs-ink): the outline colour shared with the UI. */
+const INK = 0x231a3a;
+/** Terrain outline width in screen pixels (matches part outlines). */
+const OUTLINE_PX = 3;
 
-/** Per-size/-type world anchor + width for the Update reposition (ControllerSandbox.ts:817-888). */
+interface Theme {
+	/** Walkable surface band. */
+	turf: number;
+	turfShade: number;
+	/** Body gradient. */
+	top: number;
+	bottom: number;
+	/** Pebbles / craters / strata. */
+	detail: number;
+	detailLight: number;
+	extra: "blades" | "strata" | "ripples" | "frost" | "craters";
+}
+
+// Indexed by terrainTheme: 0 grass, 1 dirt, 2 sand, 3 rock, 4 snow, 5 moon, 6 mars.
+const THEMES: Theme[] = [
+	{ turf: 0x6fd45a, turfShade: 0x3f9e3a, top: 0xb98053, bottom: 0x8a5a36, detail: 0x7a4e2e, detailLight: 0xd49c6c, extra: "blades" },
+	{ turf: 0xcf9866, turfShade: 0x96633b, top: 0xa86d43, bottom: 0x7b4a28, detail: 0x6a3f22, detailLight: 0xc78b5c, extra: "strata" },
+	{ turf: 0xf6dc94, turfShade: 0xc9a65a, top: 0xe6c374, bottom: 0xc79c4f, detail: 0xb38b45, detailLight: 0xf7e2a8, extra: "ripples" },
+	{ turf: 0xc9d2d8, turfShade: 0x8b989f, top: 0x9eabb2, bottom: 0x75838b, detail: 0x66737b, detailLight: 0xc4ced4, extra: "strata" },
+	{ turf: 0xffffff, turfShade: 0xb4cdea, top: 0xcfe0f4, bottom: 0xa7c3e6, detail: 0x93b2d9, detailLight: 0xeef5ff, extra: "frost" },
+	{ turf: 0xdad8e2, turfShade: 0x9a98a8, top: 0xb7b5c3, bottom: 0x8f8d9d, detail: 0x7d7b8c, detailLight: 0xd6d4de, extra: "craters" },
+	{ turf: 0xf6a565, turfShade: 0xb8592f, top: 0xe0703f, bottom: 0xb0462a, detail: 0x973a22, detailLight: 0xf19463, extra: "craters" },
+];
+
+/** World anchor + width for the per-frame reposition (ControllerSandbox.Update). */
 interface Anchor {
 	leftX: number;
 	topY: number;
 	widthW: number;
 }
 
+interface LandLayout {
+	kind: "land";
+	/** Width of the straight middle section (the original "W_geo"). */
+	wGeo: number;
+	size: number;
+}
+
+interface BoxLayout {
+	kind: "box";
+	W: number;
+	H: number;
+	tx: number;
+	ty: number;
+	size: number;
+}
+
+/** Tiny deterministic PRNG (same as skyRenderer's) so decorations never jump between redraws. */
+function mulberry32(seed: number): () => number {
+	let a = seed >>> 0;
+	return () => {
+		a = (a + 0x6d2b79f5) >>> 0;
+		let t = a;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+// Land pebbles [x, y, r] in local space (positions from the original rock list,
+// trimmed to sit below the turf). Small uses the first 13, medium 30, larger all.
+const LAND_PEBBLES: [number, number, number][] = [
+	[169, 200, 40], [318, 44, 48], [795, 195, 28], [1110, 120, 40], [1440, 121, 60], [1762, 68, 57], [2082, 11, 60],
+	[2395, 192, 51], [2727, 152, 39], [3032, 74, 61], [3196, 18, 46], [3527, 197, 28], [3842, 168, 18], [4003, 108, 23],
+	[4325, 47, 60], [4641, 109, 50], [4806, 164, 27], [5110, 138, 16], [5287, 199, 45], [5447, 40, 60], [5605, 142, 22],
+	[5769, 173, 54], [6075, 169, 15], [6401, 24, 41], [6569, 86, 59], [6885, 74, 29], [7200, 153, 15], [7354, 121, 32],
+	[7722, 89, 60], [7946, 66, 19], [8325, 47, 60], [8641, 109, 50], [8806, 164, 27], [9110, 138, 16], [9287, 199, 45],
+	[9447, 40, 60], [9605, 142, 22], [9769, 173, 54], [10075, 169, 15], [10401, 24, 41], [10569, 86, 59], [10885, 74, 29],
+	[11200, 153, 15], [11354, 121, 32], [11722, 89, 60], [11946, 66, 19],
+];
+
 export class GroundRenderer {
 	/** The container GameCanvas mounts (above the sky, below/around the world Draw sprite). */
 	public readonly view: Container = new Container();
 
-	private gfx: Graphics | null = null;
+	private layout: LandLayout | BoxLayout | null = null;
 	private anchor: Anchor | null = null;
-	private theme = 0;
-
-	// Cache the sandbox key we built for, so rebuilds only happen on change
-	// (mirrors skyRenderer's builtKey).
+	/** Local content width the anchor's world width maps onto. */
+	private localWidth = 1;
+	/** Local units per world unit: decorations are sized in world units so every size looks alike. */
+	private u = 1;
+	private theme: Theme = THEMES[0];
 	private builtKey = "";
+	/** Scale the current strokes were drawn for (0 = needs drawing). */
+	private drawnScale = 0;
+	private gradients: FillGradient[] = [];
 
 	/**
-	 * (Re)build the ground for the given sandbox settings. Cheap no-op if the
-	 * relevant settings (terrainType/size/terrainTheme) are unchanged. Mirrors
-	 * ControllerSandbox.BuildGround (:205-565).
+	 * (Re)build for the given sandbox settings. Cheap no-op when the relevant
+	 * settings (terrainType/size/terrainTheme/groundStyle) are unchanged.
 	 */
 	build(sandbox: SandboxState): void {
 		const key = [sandbox.terrainType, sandbox.size, sandbox.terrainTheme, sandbox.groundStyle].join(",");
 		if (key === this.builtKey) return;
 		this.builtKey = key;
-
 		this.clear();
+		this.layout = null;
+		this.anchor = null;
 
-		// IB3 ground (SHORE/ISLAND) has no sGround visual — it is drawn straight from
-		// its own collision bodies (drawAnyway, see sandboxEnvironment.ts), so this
-		// IB2-shaped decorative fill must NOT draw over it. Leave the view empty.
-		if (sandbox.groundStyle === 1 /* GROUND_STYLE_IB3 */) {
-			return;
-		}
+		// Shore/island ground (groundStyle 1) is drawn straight from its own
+		// collision bodies (drawAnyway, see sandboxEnvironment.ts): nothing here.
+		if (sandbox.groundStyle === 1 /* GROUND_STYLE_IB3 */) return;
 
-		this.theme = sandbox.terrainTheme;
-		const g = new Graphics();
-		this.gfx = g;
-
+		this.theme = THEMES[sandbox.terrainTheme] ?? THEMES[0];
+		const size = sandbox.size;
 		if (sandbox.terrainType === TERRAIN_LAND || sandbox.terrainType === TERRAIN_ISLAND) {
-			this.anchor = this.buildLand(g, sandbox.size);
+			const wGeo = size === SIZE_XLARGE ? 18000 : size === SIZE_LARGE ? 12000 : size === SIZE_MEDIUM ? 8000 : 4000;
+			this.layout = { kind: "land", wGeo, size };
+			// The original visual spanned -6 .. wGeo+306 (its outline ring), which
+			// is what the world width below maps onto.
+			this.localWidth = wGeo + 312;
+			this.anchor =
+				size === SIZE_XLARGE
+					? { leftX: -377.85, topY: 12.06, widthW: 755.7 }
+					: size === SIZE_LARGE
+						? { leftX: -253.55, topY: 12.06, widthW: 507.7 }
+						: size === SIZE_MEDIUM
+							? { leftX: -123.45, topY: 12.06, widthW: 247.2 }
+							: { leftX: -42.36, topY: 12.06, widthW: 85 };
 		} else if (sandbox.terrainType === TERRAIN_BOX) {
-			this.anchor = this.buildBox(g, sandbox.size);
-		} else {
-			// TERRAIN_EMPTY: nothing to draw.
-			this.anchor = null;
+			const box =
+				size === SIZE_XLARGE
+					? { W: 6000, H: 1896, tx: 750, ty: 300, anchor: { leftX: -519.75, topY: -261.75, widthW: 1039.5 } }
+					: size === SIZE_LARGE
+						? { W: 4000, H: 1264, tx: 500, ty: 200, anchor: { leftX: -346.5, topY: -174.5, widthW: 693 } }
+						: size === SIZE_MEDIUM
+							? { W: 2000, H: 615, tx: 400, ty: 100, anchor: { leftX: -216.25, topY: -101.45, widthW: 432.5 } }
+							: { W: 1000, H: 339, tx: 200, ty: 39, anchor: { leftX: -66.42, topY: -30, widthW: 132.85 } };
+			this.layout = { kind: "box", W: box.W, H: box.H, tx: box.tx, ty: box.ty, size };
+			this.localWidth = box.W;
+			this.anchor = box.anchor;
 		}
-
-		if (this.anchor) this.view.addChild(g);
+		if (this.anchor) this.u = this.localWidth / this.anchor.widthW;
+		this.drawnScale = 0;
 	}
 
-	// --- LAND: gradient outline rect + fill rect, end-cap circles, fixed rocks. ---
-	// Ported from ControllerSandbox.ts:205-361. Returns the Update anchor (:822-849).
-	private buildLand(g: Graphics, size: number): Anchor {
-		// Per-size geometry width (the "W_geo" used for the rects/right circle) and
-		// the world anchors/width from Update().
-		let wGeo: number;
-		let anchor: Anchor;
-		if (size === SIZE_XLARGE) {
-			// LARGE geometry scaled ~1.5x horizontally (matches sandboxEnvironment).
-			wGeo = 18000;
-			anchor = { leftX: -377.85, topY: 12.06, widthW: 755.7 };
-		} else if (size === SIZE_LARGE) {
-			wGeo = 12000;
-			anchor = { leftX: -253.55, topY: 12.06, widthW: 507.7 };
-		} else if (size === SIZE_MEDIUM) {
-			wGeo = 8000;
-			anchor = { leftX: -123.45, topY: 12.06, widthW: 247.2 };
-		} else {
-			wGeo = 4000;
-			anchor = { leftX: -42.36, topY: 12.06, widthW: 85 };
-		}
-
-		// Outline circles first (drawn before the fill rects in the source).
-		this.drawGroundOutlineCircle(g, 0, 0, 150);
-		this.drawGroundOutlineCircle(g, wGeo, 0, 150);
-
-		// Outline gradient rect (144, -6, wGeo+12, 312), height 312.
-		let m = new Matrix();
-		g.rect(144, -6, wGeo + 12, 312);
-		g.fill({
-			texture: Gradient.getLinearGradientTexture(
-				[terrainTopOutlines[this.theme], terrainBottomOutlines[this.theme]],
-				312
-			),
-			matrix: m,
-		});
-
-		// Top fill gradient rect (150, 0, wGeo, 300), height 300.
-		m = new Matrix();
-		g.rect(150, 0, wGeo, 300);
-		g.fill({
-			texture: Gradient.getLinearGradientTexture(
-				[terrainTopColours[this.theme], terrainBottomColours[this.theme]],
-				300
-			),
-			matrix: m,
-		});
-
-		// Fill end-cap circles.
-		this.drawGroundCircle(g, 0, 0, 150);
-		this.drawGroundCircle(g, wGeo, 0, 150);
-
-		// Fixed deterministic rock list (verbatim from source, per size).
-		// SMALL(4000) uses the first 14; MEDIUM(8000) the first 30; LARGE(12000) all.
-		const rocks: [number, number, number, number][] = [
-			[0, 169, 200, 40],
-			[0, 318, 44, 48],
-			[2, 795, 195, 28],
-			[0, 1110, 120, 40],
-			[2, 1440, 121, 69],
-			[0, 1762, 68, 57],
-			[1, 2082, 11, 68],
-			[0, 2395, 192, 51],
-			[0, 2727, 152, 39],
-			[0, 3032, 74, 61],
-			[1, 3196, 18, 46],
-			[0, 3527, 197, 28],
-			[0, 3842, 168, 18],
-			// MEDIUM continues from here (indices 13..29):
-			[1, 4003, 108, 23],
-			[2, 4325, 47, 68],
-			[0, 4641, 109, 50],
-			[1, 4806, 164, 27],
-			[2, 5110, 138, 16],
-			[2, 5287, 199, 45],
-			[2, 5447, 40, 68],
-			[1, 5605, 142, 22],
-			[2, 5769, 173, 54],
-			[0, 6075, 169, 15],
-			[1, 6401, 24, 41],
-			[0, 6569, 86, 59],
-			[0, 6885, 74, 29],
-			[2, 7200, 153, 15],
-			[0, 7354, 121, 32],
-			[2, 7722, 89, 61],
-			[1, 7946, 66, 19],
-			// LARGE continues from here (indices 30..):
-			[2, 8325, 47, 68],
-			[0, 8641, 109, 50],
-			[1, 8806, 164, 27],
-			[2, 9110, 138, 16],
-			[2, 9287, 199, 45],
-			[2, 9447, 40, 68],
-			[1, 9605, 142, 22],
-			[2, 9769, 173, 54],
-			[0, 10075, 169, 15],
-			[1, 10401, 24, 41],
-			[0, 10569, 86, 59],
-			[0, 10885, 74, 29],
-			[2, 11200, 153, 15],
-			[0, 11354, 121, 32],
-			[2, 11722, 89, 61],
-			[1, 11946, 66, 19],
-		];
-		// SMALL: source stops at [0, 3842, 168, 18] (13 rocks, indices 0..12).
-		// MEDIUM: stops at [1, 7946, 66, 19] (30 rocks, indices 0..29).
-		// LARGE: all 46 rocks.
-		const count = size === SIZE_SMALL ? 13 : size === SIZE_MEDIUM ? 30 : rocks.length;
-		for (let i = 0; i < count; i++) {
-			const [type, x, y, r] = rocks[i];
-			this.drawRock(g, type, x, y, r);
-		}
-
-		return anchor;
-	}
-
-	// --- BOX: 4 outline gradient rects + 4 slightly-inset fill rects + rocks. ---
-	// Ported from ControllerSandbox.ts:362-564. Returns the Update anchor (:851-878).
-	private buildBox(g: Graphics, size: number): Anchor {
-		// Per-size rect dimensions and the world anchors/width from Update().
-		// Layout: outer W x H, wall thickness thicknessX (sides) / thicknessY (top+bottom).
-		let W: number;
-		let H: number;
-		let thicknessX: number;
-		let thicknessY: number;
-		let outlineThickness: number;
-		let anchor: Anchor;
-		if (size === SIZE_XLARGE) {
-			// LARGE box scaled ~1.5x (matches sandboxEnvironment).
-			W = 6000;
-			H = 1896;
-			thicknessX = 750;
-			thicknessY = 300;
-			outlineThickness = 1.5;
-			anchor = { leftX: -519.75, topY: -261.75, widthW: 1039.5 };
-		} else if (size === SIZE_LARGE) {
-			W = 4000;
-			H = 1264;
-			thicknessX = 500;
-			thicknessY = 200;
-			outlineThickness = 1.5;
-			anchor = { leftX: -346.5, topY: -174.5, widthW: 693 };
-		} else if (size === SIZE_MEDIUM) {
-			W = 2000;
-			H = 615;
-			thicknessX = 400;
-			thicknessY = 100;
-			outlineThickness = 1;
-			anchor = { leftX: -216.25, topY: -101.45, widthW: 432.5 };
-		} else {
-			W = 1000;
-			H = 339;
-			thicknessX = 200;
-			thicknessY = 39;
-			outlineThickness = 2;
-			anchor = { leftX: -66.42, topY: -30, widthW: 132.85 };
-		}
-
-		const gradOutline = () =>
-			Gradient.getLinearGradientTexture([terrainTopOutlines[this.theme], terrainBottomOutlines[this.theme]]);
-		const gradFill = () =>
-			Gradient.getLinearGradientTexture([terrainTopColours[this.theme], terrainBottomColours[this.theme]]);
-
-		// Outline (outer) rects: left wall, right wall, top bar, bottom bar.
-		let m = new Matrix();
-		g.rect(0, 0, thicknessX, H);
-		g.fill({ texture: gradOutline(), matrix: m });
-		g.rect(W - thicknessX, 0, thicknessX, H);
-		g.fill({ texture: gradOutline(), matrix: m });
-		g.rect(0, 0, W, thicknessY);
-		g.fill({ texture: gradOutline(), matrix: m });
-		g.rect(0, H - thicknessY, W, thicknessY);
-		g.fill({ texture: gradOutline(), matrix: m });
-
-		// Fill (inner) rects, inset by 1.5px on the leading edge so the outline shows.
-		// (Source insets: side walls width thicknessX-1.5, right wall starts +1.5;
-		//  top/bottom bars height thicknessY-1.5, bottom bar starts +1.5.)
-		g.rect(0, 0, thicknessX - 1.5, H);
-		g.fill({ texture: gradFill(), matrix: m });
-		g.rect(W - thicknessX + 1.5, 0, thicknessX - 1.5, H);
-		g.fill({ texture: gradFill(), matrix: m });
-		g.rect(0, 0, W, thicknessY - 1.5);
-		g.fill({ texture: gradFill(), matrix: m });
-		g.rect(0, H - thicknessY + 1.5, W, thicknessY - 1.5);
-		g.fill({ texture: gradFill(), matrix: m });
-
-		this.drawRocksForBox(g, W, H, thicknessX, thicknessY, outlineThickness);
-
-		return anchor;
-	}
-
-	// --- Helpers, ported verbatim from ControllerSandbox.ts:720-815. ---
-
-	private drawGroundOutlineCircle(g: Graphics, xPos: number, yPos: number, radius: number): void {
-		const m = new Matrix();
-		m.translate(0, yPos);
-		g.circle(xPos + radius, yPos + radius, radius + 6);
-		g.fill({
-			texture: Gradient.getLinearGradientTexture(
-				[terrainTopOutlines[this.theme], terrainBottomOutlines[this.theme]],
-				radius * 2
-			),
-			matrix: m,
-		});
-	}
-
-	private drawGroundCircle(g: Graphics, xPos: number, yPos: number, radius: number): void {
-		const m = new Matrix();
-		m.translate(0, yPos);
-		g.circle(xPos + radius, yPos + radius, radius);
-		g.fill({
-			texture: Gradient.getLinearGradientTexture(
-				[terrainTopColours[this.theme], terrainBottomColours[this.theme]],
-				radius * 2
-			),
-			matrix: m,
-		});
-	}
-
-	private drawRock(g: Graphics, type: number, xPos: number, yPos: number, radius: number, outlineThickness = 6): void {
-		const m = new Matrix();
-		m.translate(0, yPos);
-		g.circle(xPos + radius, yPos + radius, radius);
-		const stops =
-			type === 0
-				? [rock1TopColours[this.theme], rock1BottomColours[this.theme]]
-				: type === 1
-					? [rock2TopColours[this.theme], rock2BottomColours[this.theme]]
-					: [rock3TopColours[this.theme], rock3BottomColours[this.theme]];
-		g.fill({
-			texture: Gradient.getLinearGradientTexture(stops, radius * 2),
-			matrix: m,
-		});
-		g.stroke({ width: outlineThickness, color: rockOutlines[this.theme] });
-	}
-
-	private drawRocksForBox(
-		g: Graphics,
-		width: number,
-		height: number,
-		thicknessX: number,
-		thicknessY: number,
-		outlineThickness: number
-	): void {
-		const numRocks = width === 1000 ? 60 : width === 2000 ? 200 : 500;
-		const rockPositions: { x: number; y: number }[] = [];
-		for (let i = 0; i < numRocks; i++) {
-			let rockPosition: { x: number; y: number };
-			let badPosition: boolean;
-			do {
-				badPosition = false;
-				rockPosition = { x: Util.RangedRandom(0, width), y: Util.RangedRandom(0, height) };
-				if (
-					(rockPosition.x > thicknessX - 32 &&
-						rockPosition.x < width - thicknessX + 2 &&
-						rockPosition.y > thicknessY - 32 &&
-						rockPosition.y < height - thicknessY + 2) ||
-					rockPosition.x > width - 32 ||
-					rockPosition.y > height - 32
-				) {
-					badPosition = true;
-				} else {
-					for (let j = 0; j < rockPositions.length; j++) {
-						if (Util.GetDist(rockPosition.x, rockPosition.y, rockPositions[j].x, rockPositions[j].y) < 32) {
-							badPosition = true;
-							break;
-						}
-					}
-				}
-			} while (badPosition);
-			rockPositions.push(rockPosition);
-			this.drawRock(
-				g,
-				// EXACT port: the source passes the raw float from RangedRandom(0,3)
-				// into DrawRock, whose `type == 0 : type == 1 : else` ladder almost
-				// never matches a non-integer, so BOX rocks render the type-3 tint.
-				// Kept bug-for-bug rather than Math.floor'd (which would even the mix).
-				Util.RangedRandom(0, 3),
-				rockPosition.x,
-				rockPosition.y,
-				Util.RangedRandom(5, 15),
-				outlineThickness
-			);
-		}
-	}
-
-	/**
-	 * Per-frame reposition/rescale, faithful to ControllerSandbox.Update
-	 * (:817-879). Mirrors the legacy exactly: set the on-screen target width via
-	 * the Pixi `width` setter — which makes Pixi compute scale.x =
-	 * targetWidthPx / localContentWidth — then copy scale.y = scale.x, and anchor
-	 * the local origin at World2Screen(leftAnchor, topAnchor). Because the legacy
-	 * built the identical geometry into `sGround`, its local content width matches
-	 * and the derived uniform scale reproduces the original mapping.
-	 */
+	/** Per-frame reposition/rescale; redraws strokes when the zoom changed a lot. */
 	update(cam: CameraState, canvasW: number, canvasH: number): void {
-		if (!this.gfx || !this.anchor) return;
+		if (!this.layout || !this.anchor) return;
 		const a = this.anchor;
-		// targetWidthPx = World2ScreenX(W) - World2ScreenX(0) = W * scale.
 		const targetWidthPx = w2sX(a.widthW, cam, canvasW) - w2sX(0, cam, canvasW);
-		this.view.width = targetWidthPx; // Pixi sets scale.x = targetWidthPx / localWidth.
-		this.view.scale.y = this.view.scale.x;
+		const scale = targetWidthPx / this.localWidth;
+		if (!(scale > 0) || !Number.isFinite(scale)) return;
+		this.view.scale.set(scale);
 		this.view.x = w2sX(a.leftX, cam, canvasW);
 		this.view.y = w2sY(a.topY, cam, canvasH);
+		const ratio = this.drawnScale ? scale / this.drawnScale : 0;
+		if (!this.drawnScale || ratio > 1.3 || ratio < 1 / 1.3) this.draw(scale);
+	}
+
+	// --- drawing -------------------------------------------------------------------
+
+	private draw(scale: number): void {
+		this.clear();
+		this.drawnScale = scale;
+		/** Local units per screen pixel. */
+		const px = 1 / scale;
+		if (this.layout?.kind === "land") this.drawLand(this.layout, px);
+		else if (this.layout?.kind === "box") this.drawBox(this.layout, px);
+	}
+
+	private gradient(top: number, bottom: number): FillGradient {
+		const g = new FillGradient({
+			type: "linear",
+			start: { x: 0, y: 0 },
+			end: { x: 0, y: 1 },
+			colorStops: [
+				{ offset: 0, color: top },
+				{ offset: 1, color: bottom },
+			],
+			textureSpace: "local",
+		});
+		this.gradients.push(g);
+		return g;
+	}
+
+	/** A band along y=top..top+depth whose lower edge is scalloped. */
+	private turfBand(g: Graphics, x0: number, x1: number, top: number, depth: number, step: number): void {
+		const pts: number[] = [x0, top, x1, top, x1, top + depth];
+		const n = Math.max(2, Math.round((x1 - x0) / step));
+		for (let i = n; i >= 0; i--) {
+			const x = x0 + ((x1 - x0) * i) / n;
+			const wave = i % 2 === 0 ? depth : depth * 0.72;
+			pts.push(x, top + wave);
+		}
+		g.poly(pts).fill(this.theme.turf);
+		// Path along the scalloped edge; the caller strokes it as the shade line.
+		g.moveTo(x0, top + depth);
+		for (let i = 0; i <= n; i++) {
+			const x = x0 + ((x1 - x0) * i) / n;
+			g.lineTo(x, top + (i % 2 === 0 ? depth : depth * 0.72));
+		}
+	}
+
+	private pebble(g: Graphics, cx: number, cy: number, r: number, px: number): void {
+		const t = this.theme;
+		if (t.extra === "craters") {
+			g.ellipse(cx, cy, r * 1.15, r * 0.7).fill({ color: t.detail, alpha: 0.75 });
+			g.ellipse(cx, cy + r * 0.12, r * 0.95, r * 0.5).fill({ color: t.bottom, alpha: 0.9 });
+			g.ellipse(cx, cy, r * 1.15, r * 0.7).stroke({ width: 1.5 * px, color: INK, alpha: 0.35 });
+			return;
+		}
+		g.ellipse(cx, cy, r * 1.2, r * 0.82).fill(t.detail);
+		g.ellipse(cx - r * 0.35, cy - r * 0.3, r * 0.42, r * 0.24).fill({ color: t.detailLight, alpha: 0.85 });
+		g.ellipse(cx, cy, r * 1.2, r * 0.82).stroke({ width: 1.5 * px, color: INK, alpha: 0.55 });
+	}
+
+	private drawLand(l: LandLayout, px: number): void {
+		const t = this.theme;
+		// Capsule = straight middle (150..wGeo+150) + half-circle ends of radius 150.
+		const W = l.wGeo + 300;
+		const H = 300;
+		const R = 150;
+		const u = this.u;
+		const turf = Math.min(H * 0.3, 1.2 * u);
+
+		const body = new Graphics().roundRect(0, 0, W, H, R).fill(this.gradient(t.top, t.bottom));
+		const mask = new Graphics().roundRect(0, 0, W, H, R).fill(0xffffff);
+		const detail = new Graphics();
+		detail.mask = mask;
+
+		// Darker lip along the bottom, like the buttons' 3px lip.
+		const lip = Math.min(H * 0.18, 0.85 * u);
+		detail.rect(0, H - lip, W, lip).fill({ color: t.bottom, alpha: 0.55 });
+		detail.rect(0, H - lip, W, 6 * px).fill({ color: INK, alpha: 0.12 });
+
+		this.landExtras(detail, W, H, turf, px);
+
+		const count = l.size === SIZE_SMALL ? 13 : l.size === SIZE_MEDIUM ? 30 : LAND_PEBBLES.length;
+		for (let i = 0; i < count; i++) {
+			const [x, y, r0] = LAND_PEBBLES[i];
+			const r = Math.min(r0, 42) * 0.8 * (u / 50.7);
+			const cx = 150 + x + r;
+			const cy = Math.min(H - lip - r, Math.max(turf + r * 1.4, ((y + r) / 300) * H));
+			if (cx > R * 0.7 && cx < W - R * 0.7) this.pebble(detail, cx, cy, r, px);
+		}
+
+		this.turfBand(detail, 0, W, 0, turf, 1.3 * u);
+		detail.stroke({ width: 2.5 * px, color: t.turfShade, alpha: 0.9 });
+		if (t.extra === "blades") this.blades(detail, 0, W, 0, turf, px);
+		// Gloss line just under the surface (the buttons' inset highlight).
+		detail.rect(0, 3 * px, W, 2.5 * px).fill({ color: 0xffffff, alpha: 0.45 });
+
+		const outline = new Graphics().roundRect(0, 0, W, H, R).stroke({ width: OUTLINE_PX * px, color: INK });
+
+		this.view.addChild(body, mask, detail, outline);
+	}
+
+	private landExtras(g: Graphics, W: number, H: number, turf: number, px: number): void {
+		const t = this.theme;
+		if (t.extra === "strata") {
+			for (const [frac, alpha] of [
+				[0.5, 0.45],
+				[0.74, 0.35],
+			] as const) {
+				const y0 = turf + (H - turf) * frac;
+				g.moveTo(0, y0);
+				const u = this.u;
+				for (let x = 0; x <= W; x += 0.8 * u) g.lineTo(x, y0 + Math.sin(x / (5 * u)) * 0.2 * u + Math.sin(x / (1.9 * u)) * 0.08 * u);
+				g.stroke({ width: 4 * px + 0.06 * u, color: t.detail, alpha });
+			}
+		} else if (t.extra === "ripples") {
+			const rnd = mulberry32(0x5a1d);
+			const u = this.u;
+			for (let x = 140; x < W - 140; x += (2 + rnd() * 2.5) * u) {
+				const y = turf + 0.4 * u + rnd() * Math.max(0, H - turf - 1.8 * u);
+				const w = (0.8 + rnd() * 1.2) * u;
+				g.moveTo(x, y).quadraticCurveTo(x + w / 2, y - 0.25 * u, x + w, y);
+				g.stroke({ width: 2.5 * px, color: t.detail, alpha: 0.6 });
+			}
+		} else if (t.extra === "frost") {
+			const rnd = mulberry32(0xf2057);
+			const u = this.u;
+			for (let x = 160; x < W - 160; x += (1.2 + rnd() * 2.5) * u) {
+				const y = turf + 0.4 * u + rnd() * Math.max(0, H - turf - 1.4 * u);
+				const r = (0.1 + rnd() * 0.14) * u;
+				g.circle(x, y, r).fill({ color: 0xffffff, alpha: 0.75 });
+			}
+		}
+	}
+
+	/** Light grass strokes inside a turf band (x0..x1, top..top+turf). */
+	private blades(g: Graphics, x0: number, x1: number, top: number, turf: number, px: number): void {
+		const rnd = mulberry32(0x9a55);
+		const u = this.u;
+		for (let x = x0 + 0.3 * u; x < x1 - 0.3 * u; x += (0.45 + rnd() * 0.55) * u) {
+			const h = turf * (0.22 + rnd() * 0.18);
+			const y = top + turf * 0.3 + rnd() * turf * 0.18;
+			g.moveTo(x, y + h).lineTo(x + (rnd() - 0.5) * 0.2 * u, y);
+		}
+		g.stroke({ width: 2.5 * px, color: 0xa4ec8d, alpha: 0.8, cap: "round" });
+	}
+
+	private drawBox(b: BoxLayout, px: number): void {
+		const t = this.theme;
+		const { W, H, tx, ty } = b;
+		const inner = { x: tx, y: ty, w: W - 2 * tx, h: H - 2 * ty };
+		// The wall ring: fill the outer rect, then cut the room out of it.
+		const ring = (g: Graphics, fill: FillGradient | number) =>
+			g.rect(0, 0, W, H).fill(fill).rect(inner.x, inner.y, inner.w, inner.h).cut();
+
+		const body = ring(new Graphics(), this.gradient(t.top, t.bottom));
+		const mask = ring(new Graphics(), 0xffffff);
+		const detail = new Graphics();
+		detail.mask = mask;
+
+		const u = this.u;
+		// Shadow under the ceiling and along the inner walls.
+		const shade = Math.min(ty * 0.5, 0.9 * u);
+		detail.rect(inner.x, inner.y - shade, inner.w, shade).fill({ color: t.bottom, alpha: 0.5 });
+		detail.rect(inner.x - shade * 0.6, inner.y, shade * 0.6, inner.h).fill({ color: t.bottom, alpha: 0.35 });
+		detail.rect(inner.x + inner.w, inner.y, shade * 0.6, inner.h).fill({ color: t.bottom, alpha: 0.35 });
+
+		// Pebbles in the walls (fixed seed: same layout every redraw).
+		const floorTurf = Math.min(ty * 0.45, 1.2 * u);
+		const rnd = mulberry32(0xb0c5 + b.size);
+		// About one pebble per 10 square world units of wall.
+		const wallArea = (W * H - inner.w * inner.h) / (u * u);
+		const target = Math.min(800, Math.round(wallArea / 10));
+		const minGap = 1.1 * u;
+		const placed: { x: number; y: number }[] = [];
+		for (let tries = 0; placed.length < target && tries < target * 30; tries++) {
+			const r = (0.18 + rnd() * 0.22) * u;
+			const x = r * 1.3 + rnd() * (W - r * 2.6);
+			const y = r + rnd() * (H - r * 2);
+			const inHole = x > inner.x - r * 1.3 && x < inner.x + inner.w + r * 1.3 && y > inner.y - r && y < inner.y + inner.h + floorTurf + r;
+			if (inHole) continue;
+			if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < minGap)) continue;
+			placed.push({ x, y });
+			this.pebble(detail, x, y, r, px);
+		}
+
+		// Turf on the floor's walkable top, gloss on it.
+		this.turfBand(detail, inner.x, inner.x + inner.w, inner.y + inner.h, floorTurf, 1.3 * u);
+		detail.stroke({ width: 2.5 * px, color: t.turfShade, alpha: 0.9 });
+		if (t.extra === "blades") this.blades(detail, inner.x, inner.x + inner.w, inner.y + inner.h, floorTurf, px);
+		detail.rect(inner.x, inner.y + inner.h + 3 * px, inner.w, 2.5 * px).fill({ color: 0xffffff, alpha: 0.45 });
+
+		const outline = new Graphics()
+			.rect(0, 0, W, H)
+			.stroke({ width: OUTLINE_PX * px, color: INK })
+			.rect(inner.x, inner.y, inner.w, inner.h)
+			.stroke({ width: OUTLINE_PX * px, color: INK });
+
+		this.view.addChild(body, mask, detail, outline);
 	}
 
 	private clear(): void {
-		this.view.removeChildren();
-		if (this.gfx) {
-			this.gfx.destroy();
-			this.gfx = null;
-		}
-		this.anchor = null;
-		// Reset any accumulated transform so a rebuild starts from identity before
-		// the next update() re-derives scale from the fresh geometry.
-		this.view.scale.set(1);
-		this.view.position.set(0, 0);
+		for (const child of this.view.removeChildren()) child.destroy();
+		for (const g of this.gradients) g.destroy();
+		this.gradients = [];
+		this.drawnScale = 0;
 	}
 
 	destroy(): void {

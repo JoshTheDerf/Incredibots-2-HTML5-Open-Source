@@ -207,3 +207,7 @@ dist/
 # Nuxt UI (Vite plugin) auto-generated type declarations.
 /auto-imports.d.ts
 /components.d.ts
+
+# Build outputs for the Cloudflare worker and RingStack publish.
+/dist-ringstack
+.claude/worktrees/

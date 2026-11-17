@@ -28,7 +28,7 @@ describe("TUTORIAL_MESSAGES table (TutorialWindow.ts:115-224)", () => {
 
 	it("id 0 is the Tank welcome message, verbatim", () => {
 		expect(TUTORIAL_MESSAGES[0]).toBe(
-			"Welcome to the world of IncrediBots 2!\n\nThis is the robot building screen,\nwhere you'll learn to construct\namazing robots like this tank... or\nanything else you can imagine!",
+			"Welcome to the world of Botsmith!\n\nThis is the robot building screen,\nwhere you'll learn to construct\namazing robots like this tank... or\nanything else you can imagine!",
 		);
 	});
 

@@ -13,19 +13,19 @@ export class Thrusters extends Part {
   public angle: number;
   public thrustKey: number;
   public autoOn: boolean;
-  // IB3 Thrusters.enableKey (IB3 Thrusters.as:24, default true :54): when false
-  // the thrust key is ignored entirely (KeyInput :96-102) — the thruster then
+  // Thrusters.enableKey: when false
+  // the thrust key is ignored entirely — the thruster then
   // only fires via auto-on or a trigger. Persisted optional-guarded (-> true).
   public enableKey: boolean = true;
 
   /**
-   * Comma-separated trigger names this thruster LISTENS to (Jaybit
-   * Thrusters.as:16-38; persisted).
+   * Comma-separated trigger names this thruster LISTENS to
+   * (persisted).
    */
   public triggerList: string = "";
-  /** Runtime trigger-contact counter (Jaybit Thrusters.as:16; NOT persisted). */
+  /** Runtime trigger-contact counter (NOT persisted). */
   public triggerTouches: number = 0;
-  /** Runtime "thrust while touched" flag = triggerTouches > 0 (Thrusters.as:20). */
+  /** Runtime "thrust while touched" flag = triggerTouches > 0. */
   private triggerThruster: boolean = false;
 
   public isBalloon: boolean = false;
@@ -58,6 +58,9 @@ export class Thrusters extends Part {
     t.angle = this.angle;
     t.enableKey = this.enableKey;
     t.triggerList = this.triggerList;
+    t.visualInSim = this.visualInSim;
+    t.scaleToZoom = this.scaleToZoom;
+    t.cosmetics = this.cosmetics;
     return t;
   }
 
@@ -67,7 +70,7 @@ export class Thrusters extends Part {
 
   /**
    * TRIGGER_DESTROY (add only) UnInits the thruster; FIRE counts touches then
-   * recomputes triggerThruster (Jaybit Thrusters.as:61-84).
+   * recomputes triggerThruster.
    */
   public DoTriggerAction(action: number, world: b2World | null = null, isAdd: boolean = true): boolean {
     if (action == TRIGGER_NONE) return false;
@@ -82,14 +85,14 @@ export class Thrusters extends Part {
     return false;
   }
 
-  /** Thrust while any trigger contact is live (Jaybit Thrusters.as:155-158). */
+  /** Thrust while any trigger contact is live. */
   public DetermineTriggered(): void {
     this.triggerThruster = this.triggerTouches > 0;
   }
 
   /**
    * TRIGGER_DESTROY effect: UnInit the thruster so it stops applying force
-   * for the rest of the run (Jaybit Thrusters.as:201-208).
+   * for the rest of the run.
    */
   public DestroyThruster(world: b2World): boolean {
     if (this.isInitted) {
@@ -102,7 +105,7 @@ export class Thrusters extends Part {
   public Init(world: b2World, body: b2Body | null = null): void {
     if (this.isInitted || !this.shape.isInitted) return;
     super.Init(world);
-    // Per-play trigger runtime reset (Jaybit Thrusters.as Init :170-175).
+    // Per-play trigger runtime reset.
     this.triggerThruster = false;
     this.triggerTouches = 0;
     this.isKeyDown = false;
@@ -111,14 +114,14 @@ export class Thrusters extends Part {
   }
 
   public KeyInput(key: number, up: boolean, replay: boolean): void {
-    // IB3 Thrusters.KeyInput (:96-102): the thrust key only registers while
+    // Thrusters.KeyInput: the thrust key only registers while
     // enableKey is set (auto-on / triggers still fire it).
     if (this.enableKey && key == this.thrustKey) this.isKeyDown = !up;
   }
 
   public Update(world: b2World): void {
     // Thrust while the key is held, a trigger contact is live, or auto-on
-    // (Jaybit Thrusters.as Update :141).
+    //.
     if (this.isInitted && (this.isKeyDown || this.triggerThruster || this.autoOn)) {
       var forceAngle: number = this.angle + this.shape.GetBody()!.GetAngle();
       if (this.isBalloon) forceAngle = -Math.PI / 2;

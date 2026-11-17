@@ -4,7 +4,7 @@
 // play/step path with the 2.1a backend injected via setPhysicsBackend — the
 // test-only engine-selection seam used by engine21-sim.test.ts (default stays
 // engine 0, restored in afterEach). This proves the WaterSystem -> PhysicsBackend
-// refactor runs the NATIVE src/Box2D21 buoyancy/tide/wave controllers correctly:
+// refactor runs the water controller on the 2.1a engine correctly:
 // the 2.1a world.Solve steps every registered controller, so buoyancy/drag/tide
 // forces apply inside the normal world.Step with no extra plumbing.
 //
@@ -12,7 +12,7 @@
 // qualitative water behaviours: a buoyant box floats & settles near the surface,
 // buoyant=false sinks to the ground, denser water floats the same box higher,
 // and the tide surface offset oscillates (the tide math is engine-agnostic —
-// same tideFunc closure + dt-accumulated stepTracker in both controllers).
+// same tideFunc closure + elapsed sim time, shared fluid model).
 
 import { afterEach, describe, expect, it } from "vitest";
 import { GameCore } from "../src/core/GameCore";
@@ -123,7 +123,7 @@ describe("engine 1 (Box2D 2.1a) water & buoyancy", () => {
 	});
 
 	it("the tide surface offset oscillates with the heightOsc amplitude and heightOscSpeed period", () => {
-		// Tide math is engine-agnostic (same tideFunc + stepTracker): phase =
+		// Tide math is engine-agnostic (same tideFunc + elapsed sim time): phase =
 		// 2*PI * elapsed_ms / heightOscSpeed => 2000ms = 60 logical frames.
 		const core = coreWithWater({ heightOsc: 1, heightOscSpeed: 2000 }, box());
 		core.dispatch({ type: "play" });

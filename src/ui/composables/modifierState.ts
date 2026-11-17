@@ -1,4 +1,4 @@
-// Draw-gesture modifier state (Jaybit polls Input.isKeyDown(16/17); we track
+// Draw-gesture modifier state (polls Input.isKeyDown(16/17); we track
 // shift/ctrl here). Kept as a plain non-reactive object — the live preview reads
 // it every ticker frame (drawFrame), where no DOM event is available, so
 // reactivity isn't needed (and would add per-frame overhead). Updated from every

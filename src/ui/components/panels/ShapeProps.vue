@@ -6,7 +6,7 @@
 // setUndragable) ported from ControllerGame + src/Actions/*.
 import { computed } from "vue";
 import { useGameStore } from "../../gameStore";
-import { useColourField } from "../../composables/useColourField";
+import PartColourField from "./PartColourField.vue";
 import IbButton from "../IbButton.vue";
 import { selectedPolyPoint } from "../../polygonEditState";
 import { Polygon } from "../../../Parts/Polygon";
@@ -66,7 +66,7 @@ function removeActivePoint(): void {
 
 // Density slider range from the active challenge restrictions (PartEditWindow
 // :1050-1051: minValue = minDensity, maxValue = maxDensity). Falls back to the
-// sandbox material range (partDefaults, widened for IB3) when no challenge / limit unset.
+// sandbox material range (partDefaults, widened) when no challenge / limit unset.
 const densityMin = computed(() => game.challenge?.restrictions.minDensity ?? MIN_DENSITY);
 const densityMax = computed(() => game.challenge?.restrictions.maxDensity ?? MAX_DENSITY);
 
@@ -83,7 +83,7 @@ const fragility = computed({
 	set: (v: number) => game.dispatch({ type: "setFragility", partIds: ids.value, value: Number(v) }),
 });
 
-// Friction / Restitution — Jaybit added these sliders to the main object panel
+// Friction / Restitution — added these sliders to the main object panel
 // (PartEditWindow diff: m_frictionSlider y=157 / m_restitutionSlider y=205), NOT
 // to the Advanced window (shapeAdv has no material sliders). Ranges honour the
 // active challenge restrictions; fall back to the 1..30 UI scale.
@@ -116,7 +116,7 @@ const fixate = computed({
 	get: () => sel.value?.fixate ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setFixate", partIds: ids.value, value: v }),
 });
-// IB3 fixed rotation (locks the body angle) — ShapePart.fixedRotation.
+// Fixed rotation (locks the body angle) — ShapePart.fixedRotation.
 const fixedRotation = computed({
 	get: () => sel.value?.fixedRotation ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setFixedRotation", partIds: ids.value, value: v }),
@@ -133,21 +133,17 @@ const undragable = computed({
 	get: () => sel.value?.undragable ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setUndragable", partIds: ids.value, value: v }),
 });
-// IB3 superset: lock the part in the editor (can't be dragged; stays selectable
+// Lock the part in the editor (can't be dragged; stays selectable
 // so it can be unlocked here).
 const locked = computed({
 	get: () => sel.value?.locked ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setLocked", partIds: ids.value, value: v }),
 });
-// IB3 superset: outline opacity 0..255 (Draw uses it as the outline stroke alpha).
+// Outline opacity 0..255 (Draw uses it as the outline stroke alpha).
 const borderOpacity = computed({
 	get: () => sel.value?.borderOpacity ?? 255,
 	set: (v: number) => game.dispatch({ type: "setBorderOpacity", partIds: ids.value, value: Number(v) }),
 });
-
-// Colour (ColourChangeWindow: RGBA + opacity). Reads the part's current colour;
-// applied on click via the already-wired setColour command.
-const { localColour, opacity, applyColour } = useColourField();
 </script>
 
 <template>
@@ -225,13 +221,7 @@ const { localColour, opacity, applyColour } = useColourField();
 		</div>
 
 		<UFormField label="Color" class="field">
-			<div class="colour-row">
-				<input v-model="localColour" type="color" class="colour-swatch" />
-				<UFormField label="Opacity" class="opacity-field">
-					<USlider v-model="opacity" :min="0" :max="100" :step="1" size="sm" />
-				</UFormField>
-			</div>
-			<IbButton family="blue" label="Change Color" class="colour-apply" @click="applyColour" />
+			<PartColourField />
 		</UFormField>
 
 		<div class="order-buttons">
@@ -293,31 +283,9 @@ const { localColour, opacity, applyColour } = useColourField();
 	width: 56px;
 }
 
-.colour-row {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-}
 
-.colour-swatch {
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	border: 1px solid var(--ib-purple);
-	border-radius: 6px;
-	background: none;
-	cursor: pointer;
-	flex-shrink: 0;
-}
 
-.opacity-field {
-	flex: 1;
-}
 
-.colour-apply {
-	margin-top: 4px;
-	align-self: flex-start;
-}
 
 .checkboxes {
 	display: flex;

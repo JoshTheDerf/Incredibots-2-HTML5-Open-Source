@@ -4,8 +4,8 @@
 // Pins the ported behaviour against the legacy source values:
 //   - Condition.Update AABB semantics per subject (0-4) / object (0-6)
 //     (src/Game/Condition.ts:28-252), incl. subject-2 inverted "all user shapes"
-//     start-true logic (:133-181) and obj-5-reset vs obj-6-latch (:65-66 vs
-//     ContactAdded :254-284).
+//     start-true logic and obj-5-reset vs obj-6-latch (:65-66 vs
+//     ContactAdded).
 //   - WonChallenge / LostChallenge / GetScore (ControllerChallenge.ts:216-252).
 //   - Restriction density/joint/thruster clamps (ControllerGame.densityText etc.
 //     :4086-4190) and part-type gates (ControllerChallenge.ts:92-178).
@@ -116,7 +116,7 @@ describe("Condition.Update — subject 2 (all user-created shapes), inverted sta
 		updateConditions(session, core.getState().parts as Part[], []);
 		expect(cond.isSatisfied).toBe(false);
 
-		// Empty user set (mark both non-editable) -> false (:135-138).
+		// Empty user set (mark both non-editable) -> false.
 		a.isEditable = false;
 		b.isEditable = false;
 		updateConditions(session, core.getState().parts as Part[], []);
@@ -174,7 +174,7 @@ describe("obj 5 'touching' resets each frame vs obj 6 'touched' latches", () => 
 		cond.shape2 = b;
 		session.challenge.winConditions.push(cond);
 		// A synthetic contact point between a and b (Condition.ContactAdded reads
-		// point.shape1/shape2 and compares to shape.GetShape()).
+		// point.shape1/shape2 and compares to shape.GetShape).
 		const point = { shape1: a.GetShape(), shape2: b.GetShape() };
 		return { session, cond, parts, point };
 	}
@@ -282,7 +282,7 @@ describe("CheckIfPartsFit build-area fit (ControllerGame.ts:1116-1177)", () => {
 		inside.isEditable = true;
 		const session = createChallengeSession();
 		session.playMode = true;
-		// No areas yet -> fits (:1124).
+		// No areas yet -> fits.
 		expect(checkIfPartsFit(session, [inside])).toBe(true);
 
 		const area = new b2AABB();
@@ -573,7 +573,7 @@ describe("End-to-end: Play -> win detected + score, and Play -> immediate loss",
 //
 // Pin the packed race.dat / spaceship.dat blobs against the decoder
 // (challengeSerialization.decodeChallengeBlob, a faithful port of
-// Database.ExtractChallengeFromByteArray :1814-1912). These counts are read back
+// Database.ExtractChallengeFromByteArray). These counts are read back
 // from the actual assets — if the byte format or a Part decode drifts, they move.
 
 describe("decodeChallengeBlob — Race (resource/race.dat)", () => {
@@ -619,7 +619,7 @@ describe("decodeChallengeBlob — Race (resource/race.dat)", () => {
 describe("±MAX_VALUE 'no limit' sentinels (race.dat regression)", () => {
 	// Old-format challenge data carries min = max = +Number.MAX_VALUE for the
 	// absent friction/restitution trailer (the decoder's trailer-absent default).
-	// Jaybit shipped a clamp bug here — CheckFriction raised every value up to the
+	// shipped a clamp bug here — CheckFriction raised every value up to the
 	// bogus +MAX "min"; our clamp deliberately treats EITHER MAX pole as no-limit.
 	it("clampFriction/clampRestitution leave defaults alone under race.dat's +MAX min/max", async () => {
 		const challenge = await decodeChallengeBlob(readFileSync("resource/race.dat"));
@@ -676,7 +676,7 @@ describe("±MAX_VALUE 'no limit' sentinels (race.dat regression)", () => {
 			friction: number;
 			restitution: number;
 		};
-		expect(shape.friction).toBe(11); // NOT 1.8e308 (Jaybit shipped that bug)
+		expect(shape.friction).toBe(11); // NOT 1.8e308 (shipped that bug)
 		expect(shape.restitution).toBe(7);
 	});
 });

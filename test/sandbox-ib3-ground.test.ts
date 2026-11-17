@@ -1,8 +1,7 @@
 // IB3 sandbox ground — geometry, bounds, water default, and auto-detect on
 // import/load.
 //
-// IB3 lays its sandbox out completely differently from IB2 (Control/Ground.as
-// TYPESIZES): LAND is an asymmetric SHORE (a left land slab + a lower right
+// The IncrediBots-3-compatible ground layout differs completely from IB2's: LAND is an asymmetric SHORE (a left land slab + a lower right
 // beach + a slope + rounded caps), ISLAND is a symmetric 2W platform, both with
 // their WALK SURFACE at y=-1 — vs IB2's y=12 platform. An imported IB3 bot is
 // positioned in IB3 world coordinates, so it only lands correctly on IB3-shaped
@@ -41,7 +40,7 @@ function isSandbox(p: Part): boolean {
 	return (p as { isSandbox?: boolean }).isSandbox === true;
 }
 
-describe("IB3 ground geometry (Control/Ground.as TYPESIZES)", () => {
+describe("style-1 (IncrediBots 3 compatible) ground geometry", () => {
 	it("IB3 LAND is a SHORE: 2 rects + 3 circles + 1 triangle at the IB3 coords (SMALL, W=100)", () => {
 		const parts = buildTerrainParts({ terrainType: TERRAIN_LAND, size: SIZE_SMALL, groundStyle: GROUND_STYLE_IB3 });
 		expect(parts.length).toBe(6);
@@ -189,8 +188,8 @@ describe("groundStyle auto-detect on import + persistence on load", () => {
 	it("an old IB3-ENGINE save with no groundStyle field is auto-detected as IB3 ground", () => {
 		// Simulate a pre-field save: engine 1, groundStyle absent.
 		const r = decodeIB3FromByteArray(ib3Bytes({ size: 0, groundType: 1, gravityY: 15 }));
-		// (IB3 imports always set it, but the deserializers' physicsEngine===1
-		// fallback is what protects legacy Jaybit codes saved as engine 1.)
+		// (imports always set it, but the deserializers' physicsEngine===1
+		// fallback is what protects legacy codes saved as engine 1.)
 		expect(r.robot.settings.groundStyle).toBe(SandboxSettings.GROUND_STYLE_IB3);
 	});
 });

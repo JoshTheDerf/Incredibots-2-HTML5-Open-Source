@@ -6,9 +6,10 @@
 // ControlKeyAction / LimitChangeAction.
 import { computed, ref, watch } from "vue";
 import { useGameStore } from "../../gameStore";
-import { useColourField } from "../../composables/useColourField";
+import PartColourField from "./PartColourField.vue";
 import IbButton from "../IbButton.vue";
 import { keyToLabel, labelToKey } from "../../keyLabels";
+import KeyField from "./KeyField.vue";
 import { MAX_RJ_SPEED, MAX_RJ_STRENGTH, MAX_SJ_SPEED, MAX_SJ_STRENGTH } from "../../../Parts/partDefaults";
 
 const game = useGameStore();
@@ -18,10 +19,10 @@ const ids = computed(() => game.edit.selection);
 const isRevolute = computed(() => sel.value?.kind === "RevoluteJoint");
 
 // Strength / speed slider maxima from the active challenge restrictions
-// (PartEditWindow: RJ strength :1196 = maxRJStrength, RJ speed :1201 = maxRJSpeed;
-// SJ strength :1259 = maxSJStrength, SJ speed :1264 = maxSJSpeed). Min stays 1
-// (:806/:816). Falls back to the per-type sandbox maxima (partDefaults, widened
-// for IB3: RJ speed 40, SJ strength 40, SJ speed 100) with no challenge / unset.
+// (PartEditWindow: RJ strength = maxRJStrength, RJ speed = maxRJSpeed;
+// SJ strength = maxSJStrength, SJ speed = maxSJSpeed). Min stays 1
+//. Falls back to the per-type sandbox maxima (partDefaults, widened
+// RJ speed 40, SJ strength 40, SJ speed 100) with no challenge / unset.
 const r = computed(() => game.challenge?.restrictions);
 const strengthMax = computed(() =>
 	isRevolute.value ? (r.value?.maxRJStrength ?? MAX_RJ_STRENGTH) : (r.value?.maxSJStrength ?? MAX_SJ_STRENGTH),
@@ -40,13 +41,13 @@ const floppyJoint = computed({
 	get: () => !(sel.value?.stiff ?? false),
 	set: (v: boolean) => game.dispatch({ type: "setJointStiff", partIds: ids.value, value: !v }),
 });
-// IB3 superset: show the joint graphic during simulation (the prismatic shaft is
+// Show the joint graphic during simulation (the prismatic shaft is
 // the only joint graphic drawn while running; hidden when this is off).
 const visualInSim = computed({
 	get: () => sel.value?.visualInSim ?? true,
 	set: (v: boolean) => game.dispatch({ type: "setVisualInSim", partIds: ids.value, value: v }),
 });
-// IB3 superset: joint marker scales with zoom (else constant on-screen size).
+// Joint marker scales with zoom (else constant on-screen size).
 const scaleToZoom = computed({
 	get: () => sel.value?.scaleToZoom ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setScaleToZoom", partIds: ids.value, value: v }),
@@ -77,7 +78,7 @@ const autoOnCCW = computed({
 	get: () => sel.value?.autoCCW ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setJointAutoOn", partIds: ids.value, which: "ccw", value: v }),
 });
-// IB3 per-direction key enable (RotatingJoint enableKeyCW/CCW).
+// Per-direction key enable (RotatingJoint enableKeyCW/CCW).
 const enableKeyCW = computed({
 	get: () => sel.value?.enableKeyCW ?? true,
 	set: (v: boolean) => game.dispatch({ type: "setJointEnableKey", partIds: ids.value, which: "cw", value: v }),
@@ -124,7 +125,7 @@ const autoOscillate = computed({
 	get: () => sel.value?.autoOscillate ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setJointAutoOn", partIds: ids.value, which: "oscillate", value: v }),
 });
-// IB3 independent prismatic auto directions + begin-expanded + per-key enable.
+// Independent prismatic auto directions + begin-expanded + per-key enable.
 const autoExpand = computed({
 	get: () => sel.value?.autoExpand ?? false,
 	set: (v: boolean) => game.dispatch({ type: "setJointAutoOn", partIds: ids.value, which: "expand", value: v }),
@@ -163,7 +164,6 @@ const strengthLabel = computed(() => (isRevolute.value ? "Motor Strength" : "Pis
 const speedLabel = computed(() => (isRevolute.value ? "Motor Speed" : "Piston Speed"));
 
 // Prismatic colour (it carries its own colour, like a ShapePart).
-const { localColour, opacity, applyColour } = useColourField();
 </script>
 
 <template>
@@ -194,10 +194,10 @@ const { localColour, opacity, applyColour } = useColourField();
 
 		<template v-if="isRevolute">
 			<UFormField label="Rotate CW:" class="field">
-				<UInput v-model="rotateCWKey" size="xs" :disabled="!motorEnabled" class="key-input" />
+				<KeyField v-model="rotateCWKey" :disabled="!motorEnabled" />
 			</UFormField>
 			<UFormField label="Rotate CCW:" class="field">
-				<UInput v-model="rotateCCWKey" size="xs" :disabled="!motorEnabled" class="key-input" />
+				<KeyField v-model="rotateCCWKey" :disabled="!motorEnabled" />
 			</UFormField>
 			<div class="checkboxes">
 				<UCheckbox v-model="autoOnCW" label="Auto-On CW" :disabled="!motorEnabled" />
@@ -221,10 +221,10 @@ const { localColour, opacity, applyColour } = useColourField();
 
 		<template v-else>
 			<UFormField label="Expand:" class="field">
-				<UInput v-model="expandKey" size="xs" :disabled="!motorEnabled" class="key-input" />
+				<KeyField v-model="expandKey" :disabled="!motorEnabled" />
 			</UFormField>
 			<UFormField label="Contract:" class="field">
-				<UInput v-model="contractKey" size="xs" :disabled="!motorEnabled" class="key-input" />
+				<KeyField v-model="contractKey" :disabled="!motorEnabled" />
 			</UFormField>
 			<div class="checkboxes">
 				<UCheckbox v-model="autoOscillate" label="Auto Oscillate" :disabled="!motorEnabled" />
@@ -248,8 +248,7 @@ const { localColour, opacity, applyColour } = useColourField();
 				<UCheckbox v-model="collides" label="Collides" />
 			</div>
 			<div class="colour-block">
-				<input v-model="localColour" type="color" class="colour-swatch" />
-				<IbButton family="blue" label="Change Color" class="colour-apply" @click="applyColour" />
+				<PartColourField />
 			</div>
 			<div class="order-buttons">
 				<IbButton
@@ -313,20 +312,7 @@ const { localColour, opacity, applyColour } = useColourField();
 	gap: 8px;
 }
 
-.colour-swatch {
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	border: 1px solid var(--ib-purple);
-	border-radius: 6px;
-	background: none;
-	cursor: pointer;
-	flex-shrink: 0;
-}
 
-.colour-apply {
-	align-self: flex-start;
-}
 
 .order-buttons {
 	display: flex;

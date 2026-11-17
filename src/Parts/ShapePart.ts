@@ -30,7 +30,7 @@ export class ShapePart extends Part {
   public restitution: number;
   public angle: number;
   public collide: boolean = true;
-  // Collision layers A-D (Jaybit ShapePart.as; "Advanced" panel checkboxes).
+  // Collision layers A-D ("Advanced" panel checkboxes).
   // Encoded into 4-bit category==mask groups at Init — see GetCollisionBits().
   public collA: boolean = true;
   public collB: boolean = true;
@@ -38,9 +38,9 @@ export class ShapePart extends Part {
   public collD: boolean = true;
   // "Self-collision": SetCollisionGroup assigns groupIndex 0 instead of the
   // structure's negative group, so the shape collides with its own robot per
-  // the layer bits (Jaybit ShapePart.as:430-455).
+  // the layer bits.
   public subColl: boolean = false;
-  // --- Trigger fields (Jaybit ShapePart.as:22-80). DATA ONLY this wave:
+  // --- Trigger fields. DATA ONLY this wave:
   // declared/defaulted/copied for serialization; the trigger runtime lands in
   // the triggers wave. Two independent slots ("_2" suffix = slot 2).
   public triggerAction: number = TRIGGER_NONE;
@@ -52,13 +52,11 @@ export class ShapePart extends Part {
   public onGroundHit_2: boolean = false;
   public onSameName: boolean = false;
   public onSameName_2: boolean = false;
-  // IB3 water: whether this shape participates in buoyancy (IB3
-  // ShapePart.as:25, default true :91). Persisted as an optional AMF field;
-  // the buoyancy runtime lands in the water wave (P3).
+  // Water: whether this shape participates in buoyancy (default true).
+  // Persisted as an optional AMF field.
   public buoyant: boolean = true;
-  // IB3 ShapePart.fixedRotation (IB3 ShapePart.as:31, default false :93): locks
-  // the body's angle. Applied at Init via b2BodyDef.fixedRotation (IB3
-  // MakeBody :238 / AddToBody SetFixedRotation :219-222). Persisted as an
+  // fixedRotation: locks the body's angle. Applied at Init via
+  // b2BodyDef.fixedRotation. Persisted as an
   // optional AMF field (absent on old codes -> false).
   public fixedRotation: boolean = false;
   public isCameraFocus: boolean = false;
@@ -97,8 +95,8 @@ export class ShapePart extends Part {
     } else {
       this.density = 15.0;
     }
-    // Friction/restitution default-clamps mirror density's (Jaybit
-    // ShapePart.as ctor clamps against ControllerGame.minFriction etc.; the
+    // Friction/restitution default-clamps mirror density's
+    // (ctor clamps against ControllerGame.minFriction etc.; the
     // core applies the live challenge limits in GameCore — see
     // clampFriction/clampRestitution).
     if (MIN_FRICTION > DEFAULT_FRICTION) {
@@ -232,8 +230,8 @@ export class ShapePart extends Part {
   /**
    * Destroy this shape's physics presence mid-sim WITHOUT taking it out of the
    * edit model — the fracture runtime (src/core/fractureSystem.ts) calls this
-   * when a fragile shape shatters, mirroring the exploded-Bomb pattern
-   * (Bomb.Explode :409-440): attached joints + thrusters are split off (so
+   * when a fragile shape shatters, mirroring the exploded-Bomb pattern:
+   * attached joints + thrusters are split off (so
    * nothing dangles), then the body/shape are removed and the handles nulled so
    * Draw's `GetShape() != null` gate skips it, while the part stays in
    * state.parts so a reset re-Inits it. `isInitted` is left true so the reset
@@ -259,7 +257,7 @@ export class ShapePart extends Part {
         }
       }
     }
-    // Split off attached joints + thrusters (TriggerSystem.SplitPart :146-162).
+    // Split off attached joints + thrusters.
     for (var ji: number = 0; ji < this.m_joints.length; ji++) {
       if (this.m_joints[ji] instanceof JointPart && this.m_joints[ji].isEnabled) {
         this.m_joints[ji].DestroyJointPart(world);
@@ -274,7 +272,7 @@ export class ShapePart extends Part {
     if (this.m_body) {
       if (welded && this.m_shape && getPhysicsBackend().bodyShapeCount(this.m_body) > 1) {
         // Welded cluster: drop only this part's fixture; keep the body for the
-        // neighbours (Bomb.as:421-425).
+        // neighbours.
         getPhysicsBackend().destroyShape(this.m_body, this.m_shape);
         if (!getPhysicsBackend().bodyIsStatic(this.m_body)) getPhysicsBackend().setMassFromShapes(this.m_body);
       } else {
@@ -301,13 +299,13 @@ export class ShapePart extends Part {
       // shared negative group — groupIndex 0 defers to the layer bits, so it
       // collides with its own robot. The flood-fill still propagates the
       // ORIGINAL id so one subColl shape doesn't break the rest of the
-      // structure (Jaybit ShapePart.as:430-455).
+      // structure.
       if (!this.subColl) this.m_collisionGroup = grp;
       else this.m_collisionGroup = 0;
       for (var i: number = 0; i < this.m_joints.length; i++) {
         if (this.m_joints[i].isEnabled) {
           this.m_joints[i].GetOtherPart(this).SetCollisionGroup(grp);
-          // NEW in Jaybit: also stamp the PrismaticJoint itself so its shaft
+          // Also stamp the PrismaticJoint itself so its shaft
           // segments can carry the group. Duck-typed (only PrismaticJoint has
           // SetCollisionGroup) to avoid a ShapePart->PrismaticJoint import cycle.
           if (typeof this.m_joints[i].SetCollisionGroup === "function") {
@@ -320,7 +318,7 @@ export class ShapePart extends Part {
 
   /**
    * Encode collision layers A-D into Box2D filter bits, 4 bits per layer
-   * (Jaybit Circle.as:96-118 — identical pattern in every ShapePart Init and
+   * (the same pattern is used by every ShapePart Init and
    * PrismaticJoint.Init). Every shape sets category == mask == these bits, so
    * Box2D's (cat1 & mask2) && (cat2 & mask1) reduces to "collide iff the two
    * shapes share at least one enabled layer". All-off => 0 => collides with
@@ -342,14 +340,13 @@ export class ShapePart extends Part {
   }
 
   /**
-   * Copy the Jaybit-added persisted ShapePart fields (material, collision
-   * layers, trigger slots) onto `other`. Centralized so every clone path —
-   * each subclass MakeCopy AND GameCore's mirrorParts handlers — inherits
-   * them; this is the root-cause fix for Jaybit's mirror/copy-paste
-   * collision-group bugs (mirrored parts silently reset to defaults for any
-   * field not copied explicitly).
+   * Copy the persisted ShapePart fields added beyond the original format
+   * (material, collision layers, trigger slots, water, display flags) onto
+   * `other`. Centralized so every clone path — each subclass MakeCopy AND
+   * GameCore's mirrorParts handlers — inherits them (otherwise mirrored or
+   * pasted parts silently reset to defaults for any field not copied).
    */
-  public CopyJaybitFieldsTo(other: ShapePart): void {
+  public CopyExtendedFieldsTo(other: ShapePart): void {
     other.friction = this.friction;
     other.restitution = this.restitution;
     other.collA = this.collA;
@@ -365,23 +362,24 @@ export class ShapePart extends Part {
     other.onGroundHit_2 = this.onGroundHit_2;
     other.onSameName = this.onSameName;
     other.onSameName_2 = this.onSameName_2;
-    // IB3 copies buoyant in ApplyProperties/CopyProperties (ShapePart.as:328/:353).
+    // Copy buoyant in ApplyProperties/CopyProperties.
     other.buoyant = this.buoyant;
-    // IB3 copies fixedRotation likewise (ShapePart.as:331/:356).
+    // Copy fixedRotation likewise.
     other.fixedRotation = this.fixedRotation;
-    // IB3 superset Part fields (Part.ts) — copy on clone so copy/paste/mirror keep them.
+    // Extended Part fields (Part.ts) — copy on clone so copy/paste/mirror keep them.
     other.graphicType = this.graphicType;
     other.borderOpacity = this.borderOpacity;
     other.locked = this.locked;
     other.visualInSim = this.visualInSim;
     other.scaleToZoom = this.scaleToZoom;
+    other.cosmetics = this.cosmetics;
     // Superset/prototype fracture susceptibility (see ShapePart.fragility).
     other.fragility = this.fragility;
   }
 
   /**
-   * Init this shape's fixed-joint-welded partners (Jaybit
-   * ShapePart.as CheckFixedJoints, diff lines 290-363) — called at the end of
+   * Init this shape's fixed-joint-welded partners
+   * (CheckFixedJoints, diff lines 290-363) — called at the end of
    * every concrete shape Init, replacing CE's inline merge loop. Normally a
    * FixedJoint welds the two shapes into ONE b2Body (`other.Init(world,
    * this.m_body)`). A TRIGGERED fixed joint (non-empty triggerList) instead

@@ -1,6 +1,31 @@
-// Box2DFlash 2.1alpha — mechanical TypeScript port of the IncrediBots 3
-// decompiled engine (ib3-decompiled/scripts/Box2D). Self-contained module:
-// MUST NOT import from src/Box2D (the 2.0.2 engine) and vice versa.
+// Box2DFlash 2.1alpha — a TypeScript port of the Box2DFlash 2.1a physics
+// engine (Erin Catto's Box2D, ported to ActionScript 3 by the Box2DFlash
+// project). Self-contained module: MUST NOT import from src/Box2D (the 2.0.2
+// engine) and vice versa. Game-specific water physics is NOT part of this tree;
+// it lives in src/core/physics/fluid.ts and is attached through the standard
+// b2Controller hook.
+//
+// Local modifications (marked inline): TypeScript typing/nullability, a
+// userData mirror on b2Shape for the renderer, the b2Settings.restitutionMixMode
+// restitution-combine switch, and guards against a few null dereferences.
+//
+// Licence (applies to every file in src/Box2D21):
+//
+//   Copyright (c) 2006-2007 Erin Catto http://www.gphysics.com
+//
+//   This software is provided 'as-is', without any express or implied
+//   warranty. In no event will the authors be held liable for any damages
+//   arising from the use of this software.
+//   Permission is granted to anyone to use this software for any purpose,
+//   including commercial applications, and to alter it and redistribute it
+//   freely, subject to the following restrictions:
+//   1. The origin of this software must not be misrepresented; you must not
+//   claim that you wrote the original software. If you use this software
+//   in a product, an acknowledgment in the product documentation would be
+//   appreciated but is not required.
+//   2. Altered source versions must be plainly marked as such, and must not be
+//   misrepresented as being the original software.
+//   3. This notice may not be removed or altered from any source distribution.
 //
 // Export order matters at module-eval time: base classes (b2Shape, b2Contact,
 // b2Joint, b2JointDef, b2Controller) before their subclasses, and value
@@ -115,9 +140,6 @@ export * from './Dynamics/Joints/b2WeldJointDef'
 export * from './Dynamics/Controllers/b2ControllerEdge'
 export * from './Dynamics/Controllers/b2Controller'
 export * from './Dynamics/Controllers/b2BuoyancyController'
-export * from './Dynamics/Controllers/b2TideController'
-export * from './Dynamics/Controllers/WaveController/b2Wave'
-export * from './Dynamics/Controllers/b2WaveController'
 
 // Dynamics — core
 export * from './Dynamics/b2ContactManager'

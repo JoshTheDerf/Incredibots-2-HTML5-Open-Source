@@ -1,8 +1,8 @@
 // Wave 4c — "Import And Insert" (merge-import): GameCore.importRobotInsert decodes
 // a robot code and APPENDS its parts to the current robot (concat, fresh ids, no
 // offset, relative z-order preserved), rather than replacing like importRobot.
-// Port of ControllerGame.importAndInsertButton (:1798) + processLoadedRobot's
-// loadAndInsert branch (:8548-8611).
+// Port of ControllerGame.importAndInsertButton + processLoadedRobot's
+// loadAndInsert branch.
 
 import { describe, expect, it } from "vitest";
 import { encodeRobot } from "../src/core/robotSerialization";
@@ -166,8 +166,8 @@ describe("uneditable-robot exposure lock lifecycle", () => {
 		core.dispatch({ type: "setFriction", partIds: [locked.id], value: 20 });
 		expect(locked.friction).not.toBe(20);
 
-		// Loading a CHALLENGE replaces the robot -> the lock lifts (Jaybit
-		// recomputes editability on every load). Build a challenge export from a
+		// Loading a CHALLENGE replaces the robot -> the lock lifts (editability is
+		// recomputed on every load). Build a challenge export from a
 		// second core and import it here.
 		const { core: author } = coreWithParts(new Circle(1, 1, 1));
 		author.dispatch({ type: "newChallenge" });

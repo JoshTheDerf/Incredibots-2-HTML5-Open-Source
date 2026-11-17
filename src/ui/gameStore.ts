@@ -15,6 +15,13 @@ import { getEngine2Backend, registerEngine2Backend } from "../Parts/partGlobals"
 import { soundService } from "./sound";
 
 const core = new GameCore();
+// Seed the viewport from the window at module load — BEFORE the first session is
+// created (goToEditor -> newSandbox) — so the initial sandbox's default-zoom fit
+// already targets a realistic canvas size instead of the 800x600 reference.
+// GameCanvas refines it to the exact canvas size on mount + resize for later loads.
+if (typeof window !== "undefined") {
+	core.dispatch({ type: "setViewport", w: window.innerWidth, h: window.innerHeight });
+}
 
 export const useGameStore = defineStore("game", () => {
 	const state = shallowRef(core.getState());
@@ -26,7 +33,7 @@ export const useGameStore = defineStore("game", () => {
 	// sound service plays them (gated by its own enabled flag). See src/ui/sound.ts.
 	core.onSound((e) => soundService.play(e));
 	// Core emits user-facing messages (e.g. the play-refuse dialogs); mirror the
-	// latest into `notice` for the UI to show. dismissNotice() clears it.
+	// latest into `notice` for the UI to show. dismissNotice clears it.
 	const notice = ref<string | null>(null);
 	core.onMessage((m) => {
 		notice.value = m;
@@ -41,7 +48,7 @@ export const useGameStore = defineStore("game", () => {
 	// Engine 2 is a WASM backend that lives OUTSIDE the node-clean core
 	// (src/enginebox2d3). GameCore.handlePlay is synchronous, but the wasm load is
 	// async, so we resolve the tension by PRELOADING here (§C2): when the user
-	// selects engine 2, ensureEngine2() dynamically imports the adapter (its own
+	// selects engine 2, ensureEngine2 dynamically imports the adapter (its own
 	// lazy chunk — engines 0/1 users never download it), awaits the wasm, builds
 	// the Box2D3Backend, and REGISTERS it into partGlobals so it's already
 	// available SYNCHRONOUSLY at play time. On failure the selection is reverted by
@@ -94,7 +101,7 @@ export const useGameStore = defineStore("game", () => {
 	const replay = computed(() => state.value.replay);
 	// Raw live Part instances — the renderer reads this directly each frame.
 	const parts = computed<readonly Part[]>(() => state.value.parts);
-	// Live physical-shape count for the StatusBar (Jaybit DropDownMenu
+	// Live physical-shape count for the StatusBar (DropDownMenu
 	// shapeCounter). Delegates to the core's single predicate (getShapeCount;
 	// informational only — the legacy 750-shape play limit is removed) instead
 	// of reimplementing it; reading state.value recomputes on every core notify.
@@ -105,6 +112,7 @@ export const useGameStore = defineStore("game", () => {
 	// Plain-data challenge read-model (null for a plain sandbox). The Vue panels
 	// read this for the condition/restriction editors + the score.
 	const challenge = computed(() => state.value.challenge);
+
 	// In-progress condition stage-picking draft (null when not picking). The
 	// ConditionsPanel reads it to hide itself + show the pick hint; GameCanvas
 	// reads `conditionDraft.awaiting` to gate its picking gesture.
@@ -153,6 +161,11 @@ export const useGameStore = defineStore("game", () => {
 	// Robot import/export passthroughs. Export returns the encoded string
 	// (not a dispatched Command — dispatch returns void); import replaces the
 	// parts graph and is undoable. Both are async (ByteArray compression is).
+	/** The player's equipped cosmetics, baked into parts they built when exporting. */
+	function setCosmeticDefaults(defaults: Record<string, string>): void {
+		core.cosmeticDefaults = { ...defaults };
+	}
+
 	function exportRobot(name = "", desc = "", expo?: number): Promise<string> {
 		return core.exportRobot(name, desc, expo);
 	}
@@ -314,6 +327,7 @@ export const useGameStore = defineStore("game", () => {
 		liveFragments,
 		dispatch,
 		exportRobot,
+		setCosmeticDefaults,
 		notifyCodeCopied,
 		importRobot,
 		importRobotInsert,

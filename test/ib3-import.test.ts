@@ -81,7 +81,7 @@ function ib3Bytes(o: IB3Opts = {}): ByteArray {
 	return b;
 }
 
-/** Compress + base64 to an IB3 export code (mirrors Database.ExportBot). */
+/** Compress + base64 to an IncrediBots 3 save code. */
 async function ib3Code(o: IB3Opts = {}): Promise<string> {
 	const b = ib3Bytes(o);
 	await b.compress();
@@ -113,7 +113,7 @@ function circle(over: Record<string, unknown> = {}): Record<string, unknown> {
 	};
 }
 
-/** IB3 RectPart vertex order (RectPart.as:10-14), optionally rotated about center. */
+/** IB3 RectPart vertex order, optionally rotated about center. */
 function rectVerts(cx: number, cy: number, w: number, h: number, rot = 0): { x: number; y: number }[] {
 	const corners = [
 		{ x: cx + w / 2, y: cy + h / 2 },
@@ -138,7 +138,7 @@ describe("IB3 detection", () => {
 		expect(looksLikeIB3(ib3Bytes({ type: 2 }))).toBe(true);
 	});
 
-	it("rejects a native/Jaybit code and leaves the reader routed to the native path", async () => {
+	it("rejects a native code and leaves the reader routed to the native path", async () => {
 		const code = await encodeRobot([new Circle(0, 0, 1)], new SandboxSettings(15, 1, 0, 0, 0), "n", "d");
 		const decoded = await decodeRobot(code);
 		expect(decoded.ib3).toBeUndefined();
@@ -621,7 +621,7 @@ describe("IB3 sandbox settings", () => {
 	});
 
 	// P1.5b-2b: IB3 bots were tuned on Box2DFlash 2.1a, so imports default to the
-	// IB3 engine (1); native/CE/Jaybit codes stay on the classic engine (0).
+	// IB3 engine (1); native/CE/codes stay on the classic engine (0).
 	it("an imported IB3 design defaults to physics engine 1 (2.1a)", async () => {
 		const { robot } = decodeIB3FromByteArray(ib3Bytes({ settings: { gravityY: 16 }, parts: [circle()] }));
 		expect(robot.settings.physicsEngine).toBe(SandboxSettings.ENGINE_IB3);
@@ -746,7 +746,7 @@ describe("IB3 type variants + errors", () => {
 		b.writeUTF("0.00.33b");
 		b.writeInt(0);
 		b.position = 0; // no parts/settings/metadata follow
-		expect(() => decodeIB3FromByteArray(b)).toThrow(/Could not read IB3 save data/);
+		expect(() => decodeIB3FromByteArray(b)).toThrow(/could not be read/);
 	});
 
 	it("decodes a full base64 IB3 code end-to-end (routes through decodeRobot)", async () => {

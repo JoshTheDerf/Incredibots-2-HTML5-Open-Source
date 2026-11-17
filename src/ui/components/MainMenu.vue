@@ -44,7 +44,13 @@ import type { Part } from "../../Parts/Part";
 import IbButton from "./IbButton.vue";
 import TutorialSelectPanel from "./panels/TutorialSelectPanel.vue";
 import ImportPanel from "./panels/ImportPanel.vue";
+import CloudPanel from "./panels/CloudPanel.vue";
+import ShopPanel from "./panels/ShopPanel.vue";
+import CommunityPanel from "./panels/CommunityPanel.vue";
+import CreditsPanel from "./panels/CreditsPanel.vue";
 import { readFileBytes, fileAccept } from "../fileIo";
+import { getItem, loadShared, type CloudItemType } from "../cloudClient";
+import { rsUser, rsMode, signIn, signOut } from "../ringstack";
 
 const game = useGameStore();
 
@@ -183,7 +189,17 @@ const logoSrc = frameTextures.logo;
 const panelStyle = { "--ib-panel-src": `url(${frameTextures.panelFrameCream})` };
 
 // Which secondary screen (if any) is open on top of the menu.
-type MenuModal = "tutorials" | "importRobot" | "importReplay" | "importChallenge" | "loadChallenge" | "credits" | null;
+type MenuModal =
+	| "tutorials"
+	| "importRobot"
+	| "importReplay"
+	| "importChallenge"
+	| "loadChallenge"
+	| "credits"
+	| "myBots"
+	| "community"
+	| "shop"
+	| null;
 const modal = ref<MenuModal>(null);
 function closeModal(): void {
 	modal.value = null;
@@ -196,6 +212,47 @@ function closeModal(): void {
 function onImported(): void {
 	closeModal();
 	game.goToEditor(false);
+}
+
+// RingStack account (top-right). Sign-in opens RingStack's own login.
+const signInError = ref("");
+async function onSignIn(): Promise<void> {
+	signInError.value = "";
+	try {
+		await signIn();
+	} catch (err) {
+		signInError.value = (err as Error)?.message || "Could not sign in.";
+	}
+}
+
+// "My Bots": load a robot saved to RingStack, then enter the editor with it.
+const myBotsError = ref("");
+async function loadMyBot(id: string): Promise<void> {
+	myBotsError.value = "";
+	try {
+		const item = await getItem("robots", id);
+		await game.importRobot(item.data);
+		onImported();
+	} catch (err) {
+		myBotsError.value = (err as Error)?.message || "Could not load that robot.";
+		console.error("[MainMenu] load saved robot failed:", err);
+	}
+}
+
+// "Community": load a creation another player shared, then enter the editor.
+const communityError = ref("");
+async function loadCommunity(kind: CloudItemType, id: string): Promise<void> {
+	communityError.value = "";
+	try {
+		const { data } = await loadShared(id);
+		if (kind === "replays") await game.importReplay(data);
+		else if (kind === "challenges") await game.importChallenge(data);
+		else await game.importRobot(data);
+		onImported();
+	} catch (err) {
+		communityError.value = (err as Error)?.message || "Could not load that creation.";
+		console.error("[MainMenu] load shared creation failed:", err);
+	}
 }
 
 // --- Load-from-FILE buttons (Load Bot / Load Replay / Load Challenge) ---------
@@ -466,17 +523,20 @@ onBeforeUnmount(() => {
 		<!-- Animated space-sky + mars-ground backdrop (pixi), behind the UI. -->
 		<div ref="bgContainer" class="menu-bg" aria-hidden="true" />
 
-		<!-- Top bar: "Welcome, Guest" (original x=10,y=20) on the left, Log In
-		     (original x=675, top-right) on the right — laid out with flex, not
-		     absolute coordinates. -->
+		<!-- Top bar: welcome on the left, RingStack sign in / out on the right
+		     (hidden while RingStack is unreachable; the game works without it). -->
 		<div class="top-bar">
-			<div class="welcome">Welcome, Guest</div>
-			<IbButton family="blue" class="corner-btn login" label="Log In" disabled />
+			<div class="welcome">Welcome, {{ rsUser ? rsUser.displayName : "Guest" }}</div>
+			<template v-if="rsMode !== 'offline' && rsMode !== 'connecting'">
+				<IbButton v-if="!rsUser" family="blue" class="corner-btn login" label="Sign In" @click="onSignIn" />
+				<IbButton v-else family="blue" class="corner-btn login" label="Sign Out" @click="signOut()" />
+			</template>
 		</div>
+		<p v-if="signInError" class="signin-error">{{ signInError }}</p>
 
 		<!-- Scaled-down logo near the top-centre, mirroring the
 		     straightToLevelSelect logo (0.6 scale). -->
-		<img :src="logoSrc" alt="IncrediBots 2" class="menu-logo" />
+		<img :src="logoSrc" alt="Botsmith" class="menu-logo" />
 
 		<div class="level-select">
 			<!-- BOX 1 — primary modes (PINK), 2x2 grid. -->
@@ -501,7 +561,7 @@ onBeforeUnmount(() => {
 						<IbButton family="blue" class="ls-btn" label="Load Challenge" @click="modal = 'loadChallenge'" />
 						<IbButton family="blue" class="ls-btn" label="Load Replay" @click="pickReplayFile" />
 						<IbButton family="blue" class="ls-btn" label="Load Bot" @click="pickRobotFile" />
-						<IbButton family="red" class="ls-btn" label="High Scores" disabled />
+						<IbButton family="red" class="ls-btn" label="My Bots" @click="modal = 'myBots'" />
 					</div>
 				</div>
 			</div>
@@ -537,7 +597,8 @@ onBeforeUnmount(() => {
 				     (the legacy Instructions link went to the now-dead site). -->
 				<IbButton family="blue" class="info-btn" label="Instructions" @click="modal = 'tutorials'" />
 				<IbButton family="blue" class="info-btn" label="Credits" @click="modal = 'credits'" />
-				<IbButton family="blue" class="info-btn" label="Suggestions?" disabled />
+				<IbButton family="blue" class="info-btn" label="Cosmetics" @click="modal = 'shop'" />
+				<IbButton family="blue" class="info-btn" label="Community" @click="modal = 'community'" />
 			</div>
 		</div>
 
@@ -551,10 +612,8 @@ onBeforeUnmount(() => {
 				@click="toggleSound"
 			/>
 			<div class="version">
-				IncrediBots 2 — Vue edition
-				<!-- Link to the original Pixi build deployed at /legacy/ (relative so it
-				     works at any GitHub Pages base). -->
-				· <a class="legacy-link" href="legacy/">legacy version</a>
+				Botsmith · built on the open-source
+				<button type="button" class="legacy-link" @click="modal = 'credits'">IncrediBots 2</button>
 			</div>
 		</div>
 
@@ -604,23 +663,15 @@ onBeforeUnmount(() => {
 			</template>
 		</UModal>
 
-		<!-- Credits — the legacy Credits button linked to the (now dead) grubbygames
-		     site; surface a short static credit instead. -->
+		<!-- Credits / attribution: Botsmith is a derivative of IncrediBots 2. The
+		     original MIT notice must travel with the game (see LICENSE.md). -->
 		<UModal
 			:open="modal === 'credits'"
 			:ui="{ content: 'ib-modal-content' }"
 			@update:open="(v: boolean) => !v && closeModal()"
 		>
 			<template #content>
-				<div class="ib-panel credits-panel" :style="panelStyle">
-					<h2 class="picker-title">Credits</h2>
-					<p class="credits-text">
-						IncrediBots 2 was originally created by Grubby Games. This is an
-						open-source HTML5 / TypeScript port of the game, faithfully rebuilt
-						on Vite, Vue and pixi.js.
-					</p>
-					<IbButton family="purple" class="picker-btn" label="Close" @click="closeModal" />
-				</div>
+				<CreditsPanel @close="closeModal" />
 			</template>
 		</UModal>
 
@@ -642,6 +693,45 @@ onBeforeUnmount(() => {
 					<IbButton family="orange" class="picker-btn" label="Load from File" @click="pickChallengeFile" />
 					<IbButton family="purple" class="picker-btn" label="Cancel" @click="closeModal" />
 				</div>
+			</template>
+		</UModal>
+
+		<!-- My Bots — robots saved to RingStack. Load enters the editor with it. -->
+		<UModal
+			:open="modal === 'myBots'"
+			:ui="{ content: 'ib-modal-content' }"
+			@update:open="(v: boolean) => !v && closeModal()"
+		>
+			<template #content>
+				<div>
+					<CloudPanel item-type="robots" @load="loadMyBot" @save="enterEditor" @close="closeModal" />
+					<p v-if="myBotsError" class="signin-error">{{ myBotsError }}</p>
+				</div>
+			</template>
+		</UModal>
+
+		<!-- Community gallery (shared creations on RingStack). -->
+		<UModal
+			:open="modal === 'community'"
+			:ui="{ content: 'ib-modal-content' }"
+			@update:open="(v: boolean) => !v && closeModal()"
+		>
+			<template #content>
+				<div>
+					<CommunityPanel @load="loadCommunity" @close="closeModal" />
+					<p v-if="communityError" class="signin-error">{{ communityError }}</p>
+				</div>
+			</template>
+		</UModal>
+
+		<!-- Cosmetics shop. -->
+		<UModal
+			:open="modal === 'shop'"
+			:ui="{ content: 'ib-modal-content' }"
+			@update:open="(v: boolean) => !v && closeModal()"
+		>
+			<template #content>
+				<ShopPanel @close="closeModal" />
 			</template>
 		</UModal>
 	</div>
@@ -736,15 +826,14 @@ onBeforeUnmount(() => {
 }
 
 .mode-btn {
-	width: 210px;
-	height: 56px;
+	min-width: 210px;
+	min-height: 56px;
 	font-size: 15px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
 	text-align: center;
-	white-space: nowrap;
 }
 
 .loadsave-cols {
@@ -759,14 +848,13 @@ onBeforeUnmount(() => {
 }
 
 .ls-btn {
-	width: 190px;
-	height: 42px;
+	min-width: 190px;
+	min-height: 42px;
 	font-size: 13px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	gap: 4px;
-	white-space: nowrap;
 }
 
 .box-info {
@@ -776,14 +864,13 @@ onBeforeUnmount(() => {
 }
 
 .info-btn {
-	width: 190px;
-	height: 40px;
+	min-width: 190px;
+	min-height: 40px;
 	font-size: 13px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	gap: 4px;
-	white-space: nowrap;
 }
 
 /* Bottom bar spans the full width: sound toggle left, version right. */
@@ -801,20 +888,18 @@ onBeforeUnmount(() => {
 	align-items: center;
 	justify-content: center;
 	gap: 4px;
-	white-space: nowrap;
 }
 
 .sound {
-	width: 150px;
-	height: 40px;
+	min-width: 150px;
+	min-height: 40px;
 	font-size: 13px;
 }
 
 .login {
-	width: 150px;
-	height: 40px;
+	min-width: 150px;
+	min-height: 40px;
 	font-size: 13px;
-	opacity: 0.7;
 }
 
 .version {
@@ -826,6 +911,22 @@ onBeforeUnmount(() => {
 .legacy-link {
 	color: var(--ib-cream);
 	text-decoration: underline;
+	background: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	cursor: pointer;
+}
+
+.signin-error {
+	margin: 4px auto 0;
+	max-width: 420px;
+	padding: 4px 10px;
+	font-size: 12px;
+	text-align: center;
+	color: #fff;
+	background: rgba(150, 20, 20, 0.75);
+	border-radius: 6px;
 }
 
 /* Built-in challenge picker — a compact cream panel with the challenge choices. */
@@ -848,29 +949,9 @@ onBeforeUnmount(() => {
 }
 
 .picker-btn {
-	width: 180px;
-	height: 42px;
+	min-width: 180px;
+	min-height: 42px;
 	font-size: 14px;
-}
-
-/* Credits modal reuses the picker frame; just widen slightly for the paragraph. */
-.credits-panel {
-	box-sizing: border-box;
-	width: 300px;
-	padding: 18px 20px 20px;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 12px;
-	font-family: Arial, Helvetica, sans-serif;
-}
-
-.credits-text {
-	margin: 0;
-	font-size: 13px;
-	line-height: 1.5;
-	text-align: center;
-	color: var(--ib-dark);
 }
 
 /* ---- Mobile (<=768px) — narrow-screen reflow. Desktop above is unchanged.

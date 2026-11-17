@@ -5,7 +5,7 @@
 //  1. PartSnapshot now exposes the shape trigger fields + triggerList uniformly.
 //  2. The `batch` command applies its sub-commands as a SINGLE undo step.
 //  3. Group move-to-front/back preserves the selection's internal relative
-//     z-order (Jaybit push / unshift-reversed semantics).
+//     z-order (push / unshift-reversed semantics).
 
 import { describe, expect, it } from "vitest";
 import { Circle } from "../src/Parts/Circle";

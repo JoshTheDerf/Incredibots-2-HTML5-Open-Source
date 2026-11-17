@@ -6,8 +6,12 @@
 //   2. the "pan" ToolMode — the deselected/pan-only state a single-pointer drag
 //      pans in (reached by toggling the Select button off in the ToolPalette).
 //
-// Rule under test (see GameCanvas.onPointerDown + ToolPalette.selectTool):
-//   • Select tool ACTIVE  → empty-space drag draws the marquee (box multi-select).
+// Rule under test (see useCanvasPointer.onPointerDown + ToolPalette.selectTool):
+//   • Select tool ACTIVE, empty-space drag:
+//       – MOUSE/pen → PANS the world (Shift+drag box-selects) — the original
+//         desktop behaviour; a bare click deselects.
+//       – TOUCH     → draws the marquee (box multi-select) — a finger has no Shift
+//         key, so single-touch drag selects; two-finger drag pans.
 //   • Select tool OFF ("pan") → empty-space drag pans; no selection/marquee.
 import { describe, expect, it } from "vitest";
 import { GameCore } from "../src/core/GameCore";

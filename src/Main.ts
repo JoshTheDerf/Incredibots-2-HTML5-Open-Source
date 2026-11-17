@@ -17,7 +17,8 @@ export class Main {
 	//======================
 	public static m_fpsCounter:FpsCounter = new FpsCounter();
 	public static m_curController:Controller;
-	// Controller factory hook, wired up by src/index.ts to createController().
+	// Controller factory hook (was wired by the removed legacy entry to
+	// createController()).
 	// Kept out of Main's import graph to avoid module-load-order (TDZ) cycles.
 	public static instantiate: (type: number, main: Main) => Controller;
 	public static changeControllers:boolean = false;
@@ -53,7 +54,10 @@ export class Main {
 	}
 
 	public static BrowserRedirect(url:string|null = null, newWindow:boolean = false, parent:boolean = false):void {
-		const target = url || "http://www.incredibots.com/"
+		// The original sites (incredibots.com and friends) are gone; there is no
+		// default destination any more.
+		if (!url) return
+		const target = url
 		let mode = '_self'
 
 		if (newWindow) mode = '_blank'

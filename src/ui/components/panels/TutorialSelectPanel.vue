@@ -107,7 +107,7 @@ function goBack(): void {
 
 .level-btn {
 	width: 100%;
-	height: 50px;
+	min-height: 50px;
 	font-size: 12px;
 	white-space: pre-line;
 }
@@ -134,7 +134,7 @@ function goBack(): void {
 }
 
 .back-btn {
-	width: 100px;
+	min-width: 100px;
 }
 
 .todo-row {

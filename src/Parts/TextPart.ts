@@ -13,20 +13,20 @@ export class TextPart extends Part {
   public scaleWithZoom: boolean = true;
   public displayKey: number = 32;
   public displayKeyPressed: boolean = false;
-  // IB3 TextPart.angle (IB3 TextPart.as:30, radians): the text is rendered
+  // angle: the text is rendered
   // rotated by this angle (applied in Draw.ts). Persisted optional-guarded.
   public angle: number = 0;
-  // IB3 TextPart.visibleOnStart (:32): when the text is key-toggled
-  // (!alwaysVisible), it starts SHOWN if this is set. IB3 Init computes
-  // visible = !enableKey || visibleOnStart (TextPart.as:61-64); IB2 mirrors
+  // visibleOnStart: when the text is key-toggled
+  // (!alwaysVisible), it starts SHOWN if this is set. Init computes
+  // visible = !enableKey || visibleOnStart; we implement
   // that by seeding displayKeyPressed = visibleOnStart at Init below.
   public visibleOnStart: boolean = false;
   /**
-   * Comma-separated trigger names this text LISTENS to (Jaybit
-   * TextPart.as:37-53; persisted).
+   * Comma-separated trigger names this text LISTENS to
+   * (persisted).
    */
   public triggerList: string = "";
-  /** Runtime trigger-contact counter (Jaybit TextPart.as:37; NOT persisted). */
+  /** Runtime trigger-contact counter (NOT persisted). */
   public triggerTouches: number = 0;
 
   public red: number;
@@ -42,9 +42,9 @@ export class TextPart extends Part {
   private is_added: boolean = false;
 
   // A plain own field (not a `_text`-backed accessor) so AMF serializes it as
-  // `text` — Flash/Jaybit readers read `od.text` (Database.as :2190), so an
+  // `text` — Flash readers read `od.text`, so an
   // accessor-backed `_text` would lose the content when a Flash client loads
-  // our exports. Import still accepts both spellings (Wave 3a §9).
+  // our exports. Import still accepts both spellings.
   public text: string;
 
   // Note: `cont` is retained for signature compatibility with existing call
@@ -88,7 +88,7 @@ export class TextPart extends Part {
 
   /**
    * Only TRIGGER_FIRE is meaningful: count touches then route through
-   * KeyInput via DetermineTriggered (Jaybit TextPart.as:174-193).
+   * KeyInput via DetermineTriggered.
    */
   public DoTriggerAction(action: number, world: b2World | null = null, isAdd: boolean = true): boolean {
     if (action == TRIGGER_NONE) return false;
@@ -101,7 +101,7 @@ export class TextPart extends Part {
   }
 
   /**
-   * Route the trigger state through KeyInput (Jaybit TextPart.as:272-281).
+   * Route the trigger state through KeyInput.
    * KeyInput toggles displayKeyPressed only on up==true, so the text
    * visibility toggles when the LAST trigger contact ends (like the cannon's
    * fire-on-release).
@@ -231,10 +231,10 @@ export class TextPart extends Part {
   }
 
   public Init(world: b2World, body: b2Body | null = null): void {
-    // Per-play trigger runtime reset (Jaybit TextPart.as Init :152-156).
+    // Per-play trigger runtime reset.
     this.triggerTouches = 0;
     super.Init(world);
-    // IB3 TextPart.Init (:61-64): a key-toggled text starts shown iff
+    // TextPart.Init: a key-toggled text starts shown iff
     // visibleOnStart. alwaysVisible (== !enableKey) text is always drawn, so its
     // start toggle is irrelevant. displayKeyPressed drives the play-time
     // visibility (Draw.ts) and is toggled by the display key.

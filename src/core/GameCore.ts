@@ -62,6 +62,7 @@ import {
 	handleSetSandboxSettings,
 	handleZoom,
 	handleZoomCamera,
+	applyViewportZoom,
 } from "./cameraOps";
 import { handleAdvanceTutorial, handleCloseTutorial, handleLoadTutorial } from "./tutorialOps";
 import { applyChallengeCommand } from "./challengeOps";
@@ -173,18 +174,28 @@ export class GameCore implements CoreInternals {
 	defaultGreen = DEFAULT_G;
 	defaultBlue = DEFAULT_B;
 	defaultOpacity = DEFAULT_O;
+	/**
+	 * The player's equipped cosmetics { slot: sku }, set by the UI. Exports bake
+	 * them into parts built in the editor (see partCosmetics.ts), so a saved bot
+	 * looks the same to everyone. Undefined (headless/tests) = no baking.
+	 */
+	cosmeticDefaults: Record<string, string> | undefined = undefined;
 	/** batching depth so a compound command notifies subscribers once. */
 	private notifyDepth = 0;
 	private dirty = false;
 	/** monotonic source of stable Part ids. */
 	nextId = 0;
+	// Last known canvas size (CSS px) from the UI's setViewport command; used at
+	// session setup to fit the default camera zoom to the viewport. Defaults to the
+	// 800x600 reference so a headless/test core (no UI) keeps the legacy framing.
+	viewport = { w: 800, h: 600 };
 	/** Per-part pre-play edit transforms, captured on play, restored on reset. */
 	editSnapshots: EditTransform[] = [];
 	/**
 	 * Pre-play camera snapshot (offsetX/offsetY/scale), captured on play and
 	 * restored on reset so a run that auto-panned/followed the robot returns the
 	 * view to where the user left it (ControllerGame.playButton snapshots
-	 * savedDrawXOff/YOff :2776-2777; resetButton restores them :2813-2814). null
+	 * savedDrawXOff/YOff; resetButton restores them). null
 	 * until the first play. Port note: the legacy stores the pre-transform focus in
 	 * its own draw-offset units; we snapshot the whole camera and restore it verbatim.
 	 */
@@ -195,7 +206,7 @@ export class GameCore implements CoreInternals {
 	/**
 	 * ControllerGame.curRobotEditable: false after loading a robot saved with an
 	 * "uneditable" exposure (SaveWindow enum, Wave 3a). Gates every mutating
-	 * command at the dispatch funnel — honor-system, exactly like Jaybit's ~20
+	 * command at the dispatch funnel — honor-system, exactly like ~20
 	 * `!curRobotEditable` editor-entry guards. Reset to true by newRobot /
 	 * clearAll / loading an editable robot.
 	 */
@@ -212,15 +223,14 @@ export class GameCore implements CoreInternals {
 	 * (Cannon.ts:252-253); we point that sink at THIS array on play (setCannonballs
 	 * below), so fired cannonballs land here and feed condition evaluation
 	 * (subject 4 / obj 5-6, Condition.ts:110-129/227-251/274-281) exactly as the
-	 * legacy ControllerGameGlobals.cannonballs did (ControllerChallenge.Update :25/28,
-	 * ContactAdded :209/212). Reset to a fresh array each play
+	 * legacy ControllerGameGlobals.cannonballs did (ControllerChallenge.Update,
+	 * ContactAdded). Reset to a fresh array each play
 	 * (ControllerGame.ts:2736).
 	 */
 	cannonballs: unknown[] = [];
 
 	/**
-	 * Live water system for the current run (IB3 WaterControl port,
-	 * src/core/waterSystem.ts). Built at play when sandbox.water.enabled,
+	 * Live water system for the current run (src/core/waterSystem.ts). Built at play when sandbox.water.enabled,
 	 * dropped with the world on reset/stop. Owns the buoyancy(+tide/wave)
 	 * controller registered on the b2World; newly-created bodies join via
 	 * waterSystem.addBody and destroyed bodies are unlinked by
@@ -232,7 +242,7 @@ export class GameCore implements CoreInternals {
 	 * src/core/fractureSystem.ts). Fragments are TRANSIENT sim-only shapes (the
 	 * cannonball pattern) — they live here, NOT in state.parts, so a reset drops
 	 * them and the fractured originals return. The renderer draws them by
-	 * concatenating getSimFragments() after state.parts. Only populated during a
+	 * concatenating getSimFragments after state.parts. Only populated during a
 	 * normal (non-replay) sim; cleared on play + reset.
 	 */
 	fractureSystem = new FractureSystem();
@@ -270,7 +280,7 @@ export class GameCore implements CoreInternals {
 	tutorialWonFired = false;
 	/**
 	 * The live b2MouseJoint dragging a body during the running sim, or null.
-	 * Owned here on the world (ControllerGame.m_mouseJoint :87); GameCanvas drives
+	 * Owned here on the world; GameCanvas drives
 	 * it via the mouseJointStart/Move/End commands from pointer events.
 	 */
 	mouseJoint: b2Joint | null = null;
@@ -285,7 +295,7 @@ export class GameCore implements CoreInternals {
 	clipboard: Part[] = [];
 
 	/**
-	 * Active resize-gesture baseline (ControllerGame.scaleButton :3975), or null.
+	 * Active resize-gesture baseline, or null.
 	 * See geometryEdit.ResizeGesture for what `resizeStart` captures. `resizeParts`
 	 * applies the TOTAL from-baseline factor against this; `resizeEnd` clears it.
 	 * Holds live Part references (persist across pushHistory, which only clones
@@ -295,7 +305,7 @@ export class GameCore implements CoreInternals {
 
 	/**
 	 * First-click state of the two-click PRISMATIC-joint gesture (ControllerGame
-	 * MaybeStartCreatingPrismaticJoint :6844 sets jointPart + firstClickX/Y, then
+	 * MaybeStartCreatingPrismaticJoint sets jointPart + firstClickX/Y, then
 	 * actionStep 1 waits for the second click). null when no prismatic is
 	 * mid-construction. Holds a live ShapePart ref for part1 and the axis-start
 	 * world point. `finishPrismaticJoint` consumes it. Cleared on tool change /
@@ -308,7 +318,7 @@ export class GameCore implements CoreInternals {
 	 * FINALIZING_JOINT, :6776-6785 / :6830-6837 / :6873-6881). When more shapes
 	 * overlap the click than a joint (2) / thruster (1) needs, the legacy enters a
 	 * cycle: each subsequent CLICK advances which candidate pair (or single, for
-	 * thrusters/prismatic-step-1) is highlighted (:2435-2473); a finalize commits
+	 * thrusters/prismatic-step-1) is highlighted; a finalize commits
 	 * the current pick. Holds the candidate list + the current index pair + what is
 	 * being built. Highlighted parts carry highlightForJoint (drawn by Draw).
 	 */
@@ -378,7 +388,7 @@ export class GameCore implements CoreInternals {
 
 	/**
 	 * Single writer for the robot-EXPOSURE lock: keeps the private
-	 * curRobotEditable gate (enforced at apply()) and the state.edit.editable
+	 * curRobotEditable gate (enforced at apply) and the state.edit.editable
 	 * read-model (the App.vue banner) in lockstep so they can never desync.
 	 * This flag means "the loaded robot was saved with an uneditable exposure" —
 	 * NOT the challenge play-mode lock, which is expressed via
@@ -400,7 +410,7 @@ export class GameCore implements CoreInternals {
 	/**
 	 * Run `fn` inside a notify batch: subscribers are notified once at the end
 	 * (if anything marked the state changed), no matter how many nested batches
-	 * or markChanged calls happen inside. dispatch() and the multi-step load/
+	 * or markChanged calls happen inside. dispatch and the multi-step load/
 	 * import paths share this so a compound mutation emits a single snapshot.
 	 */
 	withNotifyBatch(fn: () => void): void {
@@ -431,16 +441,16 @@ export class GameCore implements CoreInternals {
 	// game's Database.ExportRobot / ImportRobot).
 
 	/**
-	 * Encode the current parts to a Jaybit-compatible robot export string.
-	 * async because ByteArray.compress() is async. Ignores selection/sim state.
+	 * Encode the current parts to a headered robot export string.
+	 * async because ByteArray.compress is async. Ignores selection/sim state.
 	 * `expo` is the SaveWindow exposure enum (src/core/exposure.ts); uneditable
-	 * exposures make the code load locked in Jaybit and in this port.
+	 * exposures make the code load locked in and in this port.
 	 */
 	async exportRobot(name = "", desc = "", expo: number = EXPO_PUBLIC_EDITABLE): Promise<string> {
 		// NOTE: no tutorial milestone here — encoding is a pure read the ExportPanel
 		// re-runs on every keystroke. The "copied" milestone fires when the user
 		// actually copies the code (notifyCodeCopied) or the selection (copyParts).
-		return encodeRobot(this.state.parts, undefined, name, desc, expo);
+		return encodeRobot(this.state.parts, undefined, name, desc, expo, this.cosmeticDefaults);
 	}
 
 	/**
@@ -457,7 +467,7 @@ export class GameCore implements CoreInternals {
 	 * fresh ids, clear selection, and push an undo snapshot so the import is
 	 * undoable. No-op during simulation (editing-phase only, like other
 	 * mutations). Throws if the string can't be decoded — callers should catch.
-	 * Accepts both legacy CE and Jaybit-prefixed codes; a Jaybit "uneditable"
+	 * Accepts both headerless and headered codes; a "uneditable"
 	 * exposure locks the editor (curRobotEditable) until another robot loads.
 	 */
 	async importRobot(robotStr: string): Promise<void> {
@@ -477,8 +487,8 @@ export class GameCore implements CoreInternals {
 	}
 
 	/**
-	 * Import And Insert — ControllerGame.importAndInsertButton (:1798) +
-	 * processLoadedRobot's `loadAndInsert` branch (:8548-8611). Decode a robot code
+	 * Import And Insert — ControllerGame.importAndInsertButton +
+	 * processLoadedRobot's `loadAndInsert` branch. Decode a robot code
 	 * and APPEND its (non-terrain) parts to the current robot — concat with fresh
 	 * ids, NO position offset, preserving relative z-order (the legacy
 	 * `allParts.concat`) — rather than replacing the graph like importRobot. Fresh
@@ -511,7 +521,7 @@ export class GameCore implements CoreInternals {
 	 * `allParts` (terrain + the author's robot) into the parts graph so they
 	 * simulate + draw. `blob` is the raw race.dat / spaceship.dat bytes the UI
 	 * fetches — the core never imports the pixi-bound Resource, staying node-clean.
-	 * async because ByteArray.uncompress() is async.
+	 * async because ByteArray.uncompress is async.
 	 */
 	async loadBuiltInChallengeBlob(name: "race" | "spaceship", blob: ArrayBuffer | Uint8Array): Promise<void> {
 		const challenge = await decodeChallengeBlob(blob);
@@ -527,7 +537,7 @@ export class GameCore implements CoreInternals {
 	 * challenge session (builtIn = null — it's a user challenge), seed its allParts
 	 * (terrain + author robot) into the parts graph, and seed the sandbox from its
 	 * SandboxSettings. Editing-phase only (like other imports). async because
-	 * ByteArray.uncompress() is async. Throws if the string can't be decoded.
+	 * ByteArray.uncompress is async. Throws if the string can't be decoded.
 	 */
 	async importChallenge(challengeStr: string): Promise<void> {
 		// No editing-phase guard: applyImportedChallenge resets the session (which
@@ -556,7 +566,7 @@ export class GameCore implements CoreInternals {
 	async exportChallengeString(name = "", desc = "", expo: number = EXPO_PUBLIC_EDITABLE): Promise<string | null> {
 		const challenge = prepareChallengeForExport(this);
 		if (!challenge) return null;
-		return encodeChallenge(challenge, name, desc, expo);
+		return encodeChallenge(challenge, name, desc, expo, this.cosmeticDefaults);
 	}
 
 	/** Look up a live Part by its stable id. */
@@ -603,13 +613,13 @@ export class GameCore implements CoreInternals {
 	 * Encode the current replay recording to the legacy-compatible replay export
 	 * string (base64 of the zlib-compressed Database.ExportReplay byte format),
 	 * bundling the current robot parts + sandbox settings. Returns null when there
-	 * is no active recording. async because ByteArray.compress() is async. The
+	 * is no active recording. async because ByteArray.compress is async. The
 	 * result interops with the legacy game (Database.ExportReplay / ImportReplay).
 	 */
 	async exportReplayString(meta: ReplayMeta = {}): Promise<string | null> {
 		const bundle = prepareReplayForExport(this);
 		if (!bundle) return null;
-		return encodeReplay(bundle.data, bundle.robot, meta);
+		return encodeReplay(bundle.data, bundle.robot && { ...bundle.robot, cosmeticDefaults: this.cosmeticDefaults }, meta);
 	}
 
 	/**
@@ -771,7 +781,7 @@ export class GameCore implements CoreInternals {
 	// --- Undo / redo history -----------------------------------------------
 	//
 	// Snapshot-based history (see historyOps.ts): before any mutating command
-	// apply() deep-clones the editable state (parts graph + selection/tool) onto
+	// apply deep-clones the editable state (parts graph + selection/tool) onto
 	// the undo stack and clears the redo stack; the undo/redo commands swap the
 	// current state with the top of the respective stack.
 
@@ -787,9 +797,8 @@ export class GameCore implements CoreInternals {
 	}
 
 	/**
-	 * Live physical-shape count for the UI's shape counter (Jaybit
-	 * ControllerGame.as:6516 `m_guiMenu.shapeCounter.text`): non-sandbox
-	 * ShapeParts + PrismaticJoints — Jaybit's PartIsPhysicalAndNotSandBox
+	 * Live physical-shape count for the UI's shape counter: non-sandbox
+	 * ShapeParts + PrismaticJoints — PartIsPhysicalAndNotSandBox
 	 * predicate (:4109-4112; NOT text, NOT other joint types, NOT thrusters;
 	 * pistons count as a shape; cannonballs are not parts and never count).
 	 * The legacy 750-shape play limit (TooManyShapes) is intentionally removed;
@@ -828,7 +837,7 @@ export class GameCore implements CoreInternals {
 	private apply(command: Command): void {
 		// Uneditable-robot enforcement (Wave 3a): a robot loaded with an
 		// uneditable exposure blocks every editing mutation at the funnel
-		// (mirrors Jaybit's !curRobotEditable guards). Non-mutating commands
+		// (mirrors !curRobotEditable guards). Non-mutating commands
 		// (sim controls, selection, camera) and robot-replacing entry points
 		// (newRobot/clearAll/import*) still pass.
 		if (!this.curRobotEditable && isMutatingCommand(command)) return;
@@ -847,7 +856,7 @@ export class GameCore implements CoreInternals {
 			this.state = { ...this.state, edit: { ...this.state.edit, ...this.undoRedoFlags() } };
 			// A parts-graph mutation can change whether the robot fits the build
 			// area, so recompute CheckIfPartsFit + re-project the challenge read-model
-			// (ControllerGame recomputes partsFit on every edit-frame :592-621).
+			// (ControllerGame recomputes partsFit on every edit-frame).
 			if (this.challenge) this.syncChallenge();
 		}
 	}
@@ -868,7 +877,7 @@ export class GameCore implements CoreInternals {
 			case "setTool":
 				this.state = { ...this.state, edit: { ...this.state.edit, tool: command.tool } };
 				this.markChanged();
-				// Dumpbot milestone (ControllerDumpbot.Update :163): the Rotating Joint tool
+				// Dumpbot milestone: the Rotating Joint tool
 				// selected (curAction == NEW_REVOLUTE_JOINT) -> dialog 58 "clickedJoint".
 				if (command.tool === "newRevoluteJoint" && this.tutorialMachine) {
 					this.notifyTutorial({ type: "progress", key: "clickedJoint" });
@@ -916,6 +925,7 @@ export class GameCore implements CoreInternals {
 			// thruster / cannon / bomb / text props) — one delegation for the whole
 			// family; the per-command handlers live in partProps.ts. ---
 			case "setColour":
+			case "previewColours":
 			case "setDensity":
 			case "setFragility":
 			case "setFriction":
@@ -931,6 +941,7 @@ export class GameCore implements CoreInternals {
 			case "setBorderOpacity":
 			case "setVisualInSim":
 			case "setScaleToZoom":
+			case "setPartCosmetic":
 			case "setOutline":
 			case "setOutlineBehind":
 			case "setUndragable":
@@ -1031,7 +1042,7 @@ export class GameCore implements CoreInternals {
 				handleRotateParts(this, command);
 				return;
 			// Resize gesture lifecycle — faithful port of ControllerGame.scaleButton
-			// (:3975) + RESIZING_SHAPES MouseDrag (:1553) + commit-on-up (:2070).
+			// + RESIZING_SHAPES MouseDrag + commit-on-up.
 			case "resizeStart": {
 				handleResizeStart(this, command.partIds);
 				return;
@@ -1096,8 +1107,8 @@ export class GameCore implements CoreInternals {
 				return;
 			}
 			// Group property edit (MultiActionsAction): run each sub-command through
-			// the SAME per-command handler in order. apply() already pushed a single
-			// history snapshot for the whole batch (isMutatingCommand("batch")), and dispatch()
+			// the SAME per-command handler in order. apply already pushed a single
+			// history snapshot for the whole batch (isMutatingCommand("batch")), and dispatch
 			// coalesces the notify, so the group edit is one undo step + one emit. Each
 			// sub still clamps per part; skip nested batch history by going through
 			// applyCommand (not apply/dispatch).
@@ -1113,25 +1124,25 @@ export class GameCore implements CoreInternals {
 
 			// --- View menu (ControllerGame BuildViewMenu) ---
 			case "toggleShowJoints":
-				// jointBox (:5261): flip showJoints.
+				// jointBox: flip showJoints.
 				this.state = { ...this.state, edit: { ...this.state.edit, showJoints: !this.state.edit.showJoints } };
 				this.markChanged();
 				return;
 			case "toggleShowColours":
-				// colourBox (:5271): flip showColours (the renderer maps this to Draw.drawColours).
+				// colourBox: flip showColours (the renderer maps this to Draw.drawColours).
 				this.state = { ...this.state, edit: { ...this.state.edit, showColours: !this.state.edit.showColours } };
 				this.markChanged();
 				return;
 			case "toggleShowOutlines":
-				// globalOutlineBox (:5266): flip showOutlines.
+				// globalOutlineBox: flip showOutlines.
 				this.state = { ...this.state, edit: { ...this.state.edit, showOutlines: !this.state.edit.showOutlines } };
 				this.markChanged();
 				return;
 			case "toggleSnapToCenter":
-				// centerBox (:5257): flip snapToCenter.
+				// centerBox: flip snapToCenter.
 				this.state = { ...this.state, edit: { ...this.state.edit, snapToCenter: !this.state.edit.snapToCenter } };
 				this.markChanged();
-				// Car milestone (ControllerCar.centerBox :118-124): toggling "Snap to Center"
+				// Car milestone: toggling "Snap to Center"
 				// after making the first joint -> dialog 11 "snapToCenter". Cursor-gated.
 				if (this.tutorialMachine) this.notifyTutorial({ type: "progress", key: "snapToCenter" });
 				return;
@@ -1149,6 +1160,12 @@ export class GameCore implements CoreInternals {
 				return;
 			case "zoomCamera":
 				handleZoomCamera(this, command.scaleFactor, command.focusX, command.focusY, command.viewW, command.viewH);
+				return;
+			case "setViewport":
+				// Pure view hint: record the canvas size for the NEXT session setup's
+				// default-zoom fit. Never touches the current camera (so it can't fight
+				// the user's pan/zoom on resize), so there's nothing to re-render.
+				if (command.w > 0 && command.h > 0) this.viewport = { w: command.w, h: command.h };
 				return;
 			// --- Challenge mode (sessions, conditions, restrictions, build
 			// areas, play/edit switching) — one delegation for the family; the
@@ -1178,7 +1195,7 @@ export class GameCore implements CoreInternals {
 			case "newRobot":
 			case "clearAll":
 				// File -> New Robot / Edit -> Clear All: drop editable robot parts, keep
-				// terrain (ControllerGame.clearButton :4845). Editing-phase only (gated
+				// terrain. Editing-phase only (gated
 				// by the no-op-during-sim switch above). Starting fresh unlocks an
 				// uneditable loaded robot (curRobotEditable, Wave 3a).
 				this.setRobotEditable(true);
@@ -1200,12 +1217,15 @@ export class GameCore implements CoreInternals {
 					parts: fresh.parts,
 					// Entering a fresh (non-imported) sandbox defaults to engine 2
 					// (Box2D 3 / box2d3-wasm) — the modern engine — rather than the
-					// classic IB2 (2.0.2) baseline that createInitialState() carries for
+					// classic IB2 (2.0.2) baseline that createInitialState carries for
 					// tests. Imports keep their own engine; the UI preloads the wasm on
 					// this transition so the first play uses it (else applyPlayBackend
 					// falls back to the IB3 2.1a engine).
 					sandbox: { ...fresh.sandbox, physicsEngine: 2 },
-					camera: fresh.camera,
+					// Fit the default (reference-zoom) camera to the current canvas so a
+					// large display frames the same amount of world the original did,
+					// instead of reading as "zoomed out" (cameraOps.applyViewportZoom).
+					camera: applyViewportZoom(fresh.camera, this.viewport),
 				};
 				this.markChanged();
 				return;

@@ -42,13 +42,13 @@ import { resetSessionForLoad } from "./simRuntime";
 
 /**
  * Project a decoded SandboxSettings into the GameState.sandbox slice — the
- * shared shape every load path (IB3 robot import, challenge blob/string load,
+ * shared shape every load path (robot import, challenge blob/string load,
  * replay import) seeds state.sandbox from. Carries the recomputed bounds, the
- * IB3 water settings (optional-guarded on decode; waterSystem.ts), the
- * physics-engine selection (0 for IB2/CE/Jaybit codes, 1 for IB3 imports —
+ * Water settings (optional-guarded on decode; waterSystem.ts), the
+ * physics-engine selection (0 for IB2/CE/codes, 1 for IB3 imports —
  * read at play time by applyPlayBackend, P1.5b-2b), the sandbox ground style
  * (IB2 platform vs IB3 SHORE/ISLAND — drives buildTerrainParts/bounds), and
- * the IB3 superset physics (horizontal gravity + restitution combine mode).
+ * the Extended physics (horizontal gravity + restitution combine mode).
  */
 export function sandboxStateFromSettings(s: SandboxSettings): GameState["sandbox"] {
 	return {
@@ -79,7 +79,7 @@ export function applyInsertedRobot(core: CoreInternals, decoded: DecodedRobot): 
 	const incoming = decoded.parts.filter((p) => !(p as { isSandbox?: boolean }).isSandbox);
 	if (incoming.length === 0) return;
 
-	// Challenge restriction gate (processLoadedRobot :8611): refuse if the robot
+	// Challenge restriction gate: refuse if the robot
 	// carries a part type the active challenge disallows. Mirrors the paste gate.
 	if (core.challenge) {
 		for (const p of incoming) {
@@ -122,7 +122,7 @@ export function applyInsertedRobot(core: CoreInternals, decoded: DecodedRobot): 
 /**
  * Surface IB3-import provenance + lossy-conversion notes through the same
  * message plumbing as the challenge/trigger refusals (P5 wiring). No-op for
- * native/Jaybit/CE codes (decoded.ib3 undefined).
+ * our own codes (decoded.ib3 undefined).
  */
 export function surfaceIb3Notice(core: CoreInternals, decoded: DecodedRobot): void {
 	if (!decoded.ib3) return;
@@ -184,7 +184,7 @@ export function focusCameraOnParts(core: CoreInternals, parts: Part[]): CameraSt
 /** Shared tail of importRobot / importRobotFile (post-decode application). */
 export function applyImportedRobot(core: CoreInternals, decoded: DecodedRobot): void {
 	// Challenge restriction gates, matching the insert/paste siblings
-	// (applyInsertedRobot / pasteParts — processLoadedRobot :8611): a WHOLE-LOAD
+	// (applyInsertedRobot / pasteParts — processLoadedRobot): a WHOLE-LOAD
 	// refusal when the robot carries a disallowed part type, or any trigger
 	// config in a play session with !triggersAllowed. Same dialog strings.
 	if (core.challenge) {
@@ -205,12 +205,12 @@ export function applyImportedRobot(core: CoreInternals, decoded: DecodedRobot): 
 
 	for (const p of decoded.parts) p.id = ++core.nextId;
 	// Robot-load enforcement of the challenge material limits
-	// (ControllerGame.CheckForChallengeLimits per loaded part, Jaybit :4212+).
+	// (ControllerGame.CheckForChallengeLimits per loaded part, ).
 	for (const p of decoded.parts) clampPartToChallengeLimits(core, p);
 
 	core.withNotifyBatch(() => {
 		core.pushHistory();
-		// A NATIVE/CE/Jaybit robot load keeps the current sandbox + terrain bodies
+		// A NATIVE/CE/robot load keeps the current sandbox + terrain bodies
 		// (isSandbox) so the imported robot lands on the existing ground; only the
 		// robot parts are replaced. An IB3 import is different: its bot is positioned
 		// in IB3 WORLD COORDINATES and was tuned in an IB3 sandbox (different engine,
@@ -243,7 +243,7 @@ export function applyImportedRobot(core: CoreInternals, decoded: DecodedRobot): 
 			},
 		};
 		// DetermineExposure equivalent: copy the decoded editable flag to the
-		// exposure lock (ControllerGame :8640-8652) — the funnel gate in apply()
+		// exposure lock — the funnel gate in apply
 		// enforces it. AFTER pushHistory so undoing the import restores the
 		// pre-import (unlocked) flag.
 		core.setRobotEditable(decoded.exposure.isEditable);
@@ -296,7 +296,7 @@ export function applyBuiltInChallenge(core: CoreInternals, name: "race" | "space
 			core.state = { ...core.state, camera: { ...core.state.camera, scale: challenge.zoomLevel } };
 		}
 		// Loading a challenge REPLACES the robot, so any exposure lock from a
-		// previously loaded uneditable robot is lifted (Jaybit recomputes
+		// previously loaded uneditable robot is lifted (recomputes
 		// curRobotEditable on every load).
 		core.setRobotEditable(true);
 		core.markChanged();
@@ -306,12 +306,10 @@ export function applyBuiltInChallenge(core: CoreInternals, name: "race" | "space
 
 /**
  * Shared tail of importChallenge / importChallengeFile (post-decode
- * application). `editable` comes from the decoded header exposure (Jaybit's
- * DetermineExposure → ControllerGame.processLoadedChallenge :8883-8884): an
+ * application). `editable` comes from the decoded header exposure: an
  * editable-exposure challenge opens in the challenge EDITOR (playMode=false),
  * an uneditable one opens locked play-only. Legacy prefix-less codes decode
- * to editable (decodeExposureInt: header ≤1 ⇒ public/editable — Jaybit's
- * ImportChallenge :291-303 sets potentialChallengeEditable=true for them).
+ * to editable (decodeExposureInt: header ≤1 ⇒ public/editable).
  */
 export function applyImportedChallenge(core: CoreInternals, challenge: Challenge, editable: boolean): void {
 	// Fresh-controller reset (see resetSessionForLoad) so no prior parts /
@@ -337,7 +335,7 @@ export function applyImportedChallenge(core: CoreInternals, challenge: Challenge
 			core.state = { ...core.state, camera: { ...core.state.camera, scale: challenge.zoomLevel } };
 		}
 		// Loading a challenge replaces the robot — lift any exposure lock
-		// (Jaybit recomputes curRobotEditable on every load).
+		// (recomputes curRobotEditable on every load).
 		core.setRobotEditable(true);
 		core.markChanged();
 		core.syncChallenge();
@@ -433,8 +431,7 @@ export function applyImportedReplay(core: CoreInternals, decoded: DecodedReplay)
 	// SandboxSettings it ran under (Database.ExportReplay). Playback replays body
 	// sync points indexed by the order of the dynamic ShapeParts (replayBodies),
 	// and TriggerPress key records index into state.parts DIRECTLY — so the
-	// terrain must be rebuilt from the BUNDLED settings (exactly like Jaybit's
-	// `ControllerSandbox.settings = robot.settings` on replay load), not left as
+	// terrain must be rebuilt from the BUNDLED settings, not left as
 	// whatever this session's sandbox happens to be. Otherwise a differing
 	// terrain part count shifts every TriggerPress partIndex off its part.
 	const { replay, robot } = decoded;
@@ -449,8 +446,7 @@ export function applyImportedReplay(core: CoreInternals, decoded: DecodedReplay)
 		parts: [...terrain, ...robot.parts],
 		edit: { ...core.state.edit, selection: [], selectedPart: null },
 	};
-	// Loading a replay replaces the robot — lift any exposure lock (Jaybit
-	// recomputes curRobotEditable on every load).
+	// Loading a replay replaces the robot — lift any exposure lock.
 	core.setRobotEditable(true);
 	core.markChanged();
 	core.dispatch({ type: "playReplay", data: replay });
@@ -473,7 +469,7 @@ export function clipboardPartKind(core: CoreInternals, p: Part): CreatePartKind 
  * Whether a part carries ANY trigger configuration — a source shape with a
  * trigger name/action (or a Cannon with a listen list), or a joint/thruster
  * with a triggerList. Used by the paste + import-and-insert trigger gates
- * (jaybit pasteButton :9183-9256 / processLoadedRobot :8611).
+ * (pasteButton / processLoadedRobot).
  */
 export function partCarriesTriggers(core: CoreInternals, p: Part): boolean {
 	if (p instanceof ShapePart) {
@@ -495,10 +491,9 @@ export function partCarriesTriggers(core: CoreInternals, p: Part): boolean {
 }
 
 /**
- * CheckForChallengeLimits equivalent for friction/restitution (Jaybit
- * ControllerGame.as:4212+, clamp block :4233-4247): clamp a ShapePart's
+ * Challenge-limit check for friction/restitution: clamp a ShapePart's
  * material to the live challenge's min/max. Applied at construction
- * (createShape/createCannon — the Jaybit ShapePart ctor clamps its defaults
+ * (createShape/createCannon — the ShapePart ctor clamps its defaults
  * against the challenge statics) and on robot load (importRobot); text/
  * slider entry is clamped in the setFriction/setRestitution handlers.
  * Density is deliberately NOT touched — our port keeps its existing density

@@ -5,7 +5,7 @@
 // src/core/replay.ts. The replayBodies order below is the SINGLE source of
 // truth used for both recording (AddSyncPoint) and playback (SyncReplay/
 // SyncReplay2) — it must match the legacy dedup-by-body iteration over
-// non-static ShapeParts (:797-808). Free functions over the CoreInternals
+// non-static ShapeParts. Free functions over the CoreInternals
 // seam; GameCore's command switch delegates here.
 
 import { getPhysicsBackend } from "../Parts/partGlobals";
@@ -36,7 +36,7 @@ import { destroyLiveWorld, handlePlay, resetPhysicsBackend } from "./simRuntime"
 /**
  * The deduped, ordered list of live bodies replay syncs against: every
  * non-static ShapePart body, in parts order, deduped by body identity
- * (ControllerGame.AddSyncPoint :797-808 / SyncReplay :968-977).
+ * (ControllerGame.AddSyncPoint / SyncReplay).
  */
 export function replayBodies(core: CoreInternals): BodyLike[] {
 	const bodies: BodyLike[] = [];
@@ -86,11 +86,11 @@ export function applyReplayFrame(core: CoreInternals, frame: number): ReturnType
 	if (!core.replaySession) return null;
 	const tick = replayUpdate(core.replaySession, frame);
 
-	// Camera (MoveCameraForReplay :777-790).
+	// Camera.
 	let cam = { drawXOff: core.state.camera.offsetX, drawYOff: core.state.camera.offsetY, scale: core.state.camera.scale };
 	for (const mv of tick.cameraMovements) {
 		cam = moveCameraForReplay(mv, cam);
-		// IB3: a brokeFocus movement ends live focus-following (Replay.SyncCamera).
+		// A brokeFocus movement (IncrediBots 3 replays) ends live focus-following.
 		if (mv.brokeFocus) core.replayFocusBroken = true;
 	}
 	if (
@@ -133,10 +133,10 @@ export function applyReplayFrame(core: CoreInternals, frame: number): ReturnType
 		}
 	}
 
-	// Key presses (KeyInput :1868-1883): a plain KeyPress fans out to every
+	// Key presses: a plain KeyPress fans out to every
 	// part so text/cannon parts react at the recorded frame; a TriggerPress
 	// (partIndex present) routes to EXACTLY the recorded part — legacy
-	// playback keyInput's `param4 == -1 || param4 == i` gate (:2238-2241),
+	// playback keyInput's `param4 == -1 || param4 == i` gate,
 	// so a triggered cannon fires only the one cannon the trigger fired.
 	for (const kp of tick.keyPresses) {
 		if (kp.partIndex != null) {
@@ -183,7 +183,7 @@ export function handlePlayReplay(core: CoreInternals, data: ReplayData): void {
 
 /**
  * The representative ShapePart for each live replay body, in the SAME order as
- * replayBodies() (first non-static shape of each distinct body, parts order).
+ * replayBodies (first non-static shape of each distinct body, parts order).
  * IB3 recorded the real body pose at that same first-shape index, so an IB3
  * track keyed to this representative carries the real (non-placeholder) pose.
  */
@@ -287,7 +287,7 @@ export function handleStopReplay(core: CoreInternals): void {
 /**
  * replayKey: a text-display / cannon-fire key at the current frame. During a
  * normal (recording) sim this both fires the key on parts AND records it into
- * the stream (ControllerGame.keyInput :1868-1883 — but only for text/cannon
+ * the stream (ControllerGame.keyInput — but only for text/cannon
  * keys). During playback it is applied but NOT recorded.
  */
 export function handleReplayKey(core: CoreInternals, key: number): void {

@@ -1,5 +1,13 @@
 # Original PIXI UI — Style Reference
 
+> **Superseded (Botsmith rebrand).** Botsmith ships none of the original game's
+> images or audio, and the files this note refers to (`resource/*.png`,
+> `site-resource/*`, the generated nine-patch panels) have been deleted. Buttons
+> and panels are now pure CSS (`src/ui/ib-theme.css`), the logo lives in
+> `branding/`, the sky is procedural (`src/ui/renderer/skyRenderer.ts`) and sound
+> is synthesised (`src/ui/sound.ts`). Kept only as a historical record of the
+> original layout and palette.
+
 Extracted from the legacy Pixi GUI (`src/Gui/*`, `src/Game/Graphics/Resource.ts`,
 `index.html`) so the new Vue + Nuxt UI chrome can replicate the original look as
 closely as possible.

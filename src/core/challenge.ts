@@ -19,8 +19,8 @@
 // NOTE: this module reuses the legacy `Condition` classes directly rather than
 // re-implementing their AABB/contact math, so the win/loss semantics — including
 // the subtle obj-5-resets-each-frame vs obj-6-latches distinction (Condition.ts
-// :65-66/:130-131/:179-181/:224-225 vs ContactAdded :254-284) and the inverted
-// subject-2 "all user shapes" start-true logic (:133-181) — are byte-identical
+// :65-66/:130-131/:179-181/:224-225 vs ContactAdded) and the inverted
+// subject-2 "all user shapes" start-true logic — are byte-identical
 // to the original. Cannonballs now fire live in the headless core: Cannon.Update
 // runs each frame and Cannon.CreateCannonball pushes the spawned b2Body into the
 // partGlobals cannonball sink, which GameCore points at its live cannonball list
@@ -82,7 +82,7 @@ export interface RestrictionState {
 	prismatic: boolean;
 	thrusters: boolean;
 	cannons: boolean;
-	// Jaybit trigger permission (Challenge.as:66; RestrictionsWindow "Exclude Triggers").
+	// trigger permission.
 	triggers: boolean;
 	// build permissions (Challenge.ts:17-21).
 	mouseDrag: boolean;
@@ -90,15 +90,15 @@ export interface RestrictionState {
 	fixate: boolean;
 	nonColliding: boolean;
 	showConditions: boolean;
-	// Jaybit collision-group permissions (Challenge.as:39-40). The legacy UI
+	// collision-group permissions. The legacy UI
 	// disables the A-D boxes on !collisionGroupsAllowed and the subColl box on
-	// !subCollisionsAllowed INDEPENDENTLY (AdvancedPropertiesWindow.as:960-975).
+	// !subCollisionsAllowed INDEPENDENTLY.
 	collisionGroups: boolean;
 	subCollisions: boolean;
 	// numeric limits; null == the ∓MAX_VALUE "no limit" sentinel.
 	minDensity: number | null;
 	maxDensity: number | null;
-	// Jaybit friction/restitution restrictions (Challenge.as:36/:60/:64/:76).
+	// friction/restitution restrictions.
 	minFriction: number | null;
 	maxFriction: number | null;
 	minRestitution: number | null;
@@ -186,7 +186,7 @@ export function createChallengeSession(): ChallengeSession {
  * Wrap an already-decoded `Challenge` (from the Race / Spaceship blob, or a
  * user import) in a session, mirroring the ControllerRace / ControllerSpaceship
  * ctors (ControllerRace.ts:15-24) and Database.ImportChallenge +
- * ControllerGame.processLoadedChallenge (ControllerGame.as:8883-8884):
+ * ControllerGame.processLoadedChallenge:
  * playChallengeMode = playOnlyMode = !editable. Built-in blobs and uneditable
  * imports open locked (editable=false → play-only); editable-exposure imports
  * open in the challenge editor (editable=true → playMode=false, playOnly=false),
@@ -236,9 +236,9 @@ function conditionSnapshot(c: Condition, isLoss: boolean): ConditionSnapshot {
  * poles count: mins nominally use -MAX and maxes +MAX (Challenge.ts:22-32), but
  * old-format challenge data (e.g. the built-in race.dat) defaults the absent
  * friction/restitution trailer to +Number.MAX_VALUE for min AND max
- * (challengeSerialization trailer-absent path, Jaybit Database.as:3367-3372).
- * NOTE: this deliberately goes beyond Jaybit, which shipped the corresponding
- * bug — its CheckFriction raised every value up to the bogus +MAX "min".
+ * (challengeSerialization trailer-absent path).
+ * Treating those sentinels as real limits would raise every value up to the
+ * bogus +MAX "min".
  */
 function isNoLimit(v: number): boolean {
 	return v === NO_LIMIT_MAX || v === NO_LIMIT_MIN;
@@ -305,7 +305,7 @@ export function toChallengeState(session: ChallengeSession): ChallengeState {
 
 /**
  * Evaluate every win + loss condition against the live parts + cannonballs for
- * one frame. Faithful mirror of ControllerChallenge.Update (:23-30): each
+ * one frame. Faithful mirror of ControllerChallenge.Update: each
  * condition's own `Condition.Update` recomputes `isSatisfied` from world AABBs
  * (Condition.ts:28-252). Call this each sim frame while running.
  */
@@ -318,7 +318,7 @@ export function updateConditions(session: ChallengeSession, parts: Part[], canno
 /**
  * Feed a Box2D contact point to every condition's ContactAdded so obj-5
  * ("touching") / obj-6 ("touched") conditions can latch. Mirrors
- * ControllerChallenge.ContactAdded (:207-214).
+ * ControllerChallenge.ContactAdded.
  */
 export function conditionsContactAdded(session: ChallengeSession, point: unknown, parts: Part[], cannonballs: unknown[]): void {
 	const ch = session.challenge;
@@ -367,24 +367,24 @@ export function getScore(frameCounter: number): number {
 	return 10000 - frameCounter;
 }
 
-/** Reset every condition's isSatisfied to false (ControllerChallenge.playButton :52-59). */
+/** Reset every condition's isSatisfied to false. */
 export function resetConditions(session: ChallengeSession): void {
 	const ch = session.challenge;
 	for (const c of ch.winConditions) (c as Condition).isSatisfied = false;
 	for (const c of ch.lossConditions) (c as Condition).isSatisfied = false;
 }
 
-// --- Build-area fit check (ControllerGame.CheckIfPartsFit :1116-1177) ----
+// --- Build-area fit check ----
 
 /**
  * True if every EDITABLE part fits entirely inside at least one build area.
- * Faithful port of CheckIfPartsFit (:1116-1177): circle center±radius, or
+ * Faithful port of CheckIfPartsFit: circle center±radius, or
  * vertex extents for rect/tri/cannon, must satisfy
  * `minX>=lower.x && minY>=lower.y && maxX<upper.x && maxY<upper.y`. Zero areas
- * ⇒ always fits (:1124).
+ * ⇒ always fits.
  */
 export function checkIfPartsFit(session: ChallengeSession, parts: Part[]): boolean {
-	if (!session.playMode) return true; // only checked in play mode (:1123)
+	if (!session.playMode) return true; // only checked in play mode
 	const areas = session.challenge.buildAreas;
 	if (areas.length === 0) return true;
 
@@ -401,7 +401,7 @@ export function checkIfPartsFit(session: ChallengeSession, parts: Part[]): boole
 			maxY = part.centerY + part.radius;
 		} else if (part instanceof Rectangle || part instanceof Triangle || part instanceof Cannon || part instanceof Polygon) {
 			// Polygon (from createPolygon / subtractShapes) has the same world-space
-			// GetVertices() outer ring as rect/tri/cannon; without this branch it fell
+			// GetVertices outer ring as rect/tri/cannon; without this branch it fell
 			// to the else and kept ±MAX extents, so it "fit" any build area — bypassing
 			// the challenge build-area restriction entirely.
 			const verts = (part as unknown as { GetVertices(): { x: number; y: number }[] }).GetVertices();
@@ -468,11 +468,11 @@ export function partTypeAllowed(session: ChallengeSession, kind: CreatePartKind)
 }
 
 // --- Restriction: density / joint / thruster clamps ---
-// The legacy handlers clamp at edit time (ControllerGame.densityText :4086-4108,
-// strengthText :4112-4142, speedText :4144-4171, thrustText :4173-4190) against
+// The legacy handlers clamp at edit time (ControllerGame.densityText,
+// strengthText, speedText, thrustText) against
 // ControllerGameGlobals.min/maxDensity etc., which mirror challenge.*.
 
-/** Clamp a density value against the challenge min/max (densityText :4090-4091). */
+/** Clamp a density value against the challenge min/max. */
 export function clampDensity(session: ChallengeSession, value: number): number {
 	const ch = session.challenge;
 	let v = value;
@@ -482,12 +482,10 @@ export function clampDensity(session: ChallengeSession, value: number): number {
 }
 
 /**
- * Clamp a friction value against the challenge min/max (Jaybit
- * ControllerGame.CheckFriction :626-628 / CheckForChallengeLimits :4233-4240).
+ * Clamp a friction value against the challenge min/max.
  * A ∓MAX_VALUE sentinel on either bound means "no limit" (see isNoLimit): old
  * challenge data (race.dat) carries min = max = +MAX_VALUE, and clamping up to
- * that would blow every friction to 1.8e308. DELIBERATELY diverges from Jaybit,
- * which shipped that exact bug.
+ * that would blow every friction to 1.8e308.
  */
 export function clampFriction(session: ChallengeSession, value: number): number {
 	const ch = session.challenge;
@@ -498,9 +496,8 @@ export function clampFriction(session: ChallengeSession, value: number): number 
 }
 
 /**
- * Clamp a restitution value against the challenge min/max (Jaybit
- * ControllerGame.CheckRestitution :6148-6150 / CheckForChallengeLimits :4241-4247).
- * Same ∓MAX_VALUE "no limit" handling as clampFriction (beyond-Jaybit fix).
+ * Clamp a restitution value against the challenge min/max.
+ * Same ∓MAX_VALUE "no limit" handling as clampFriction.
  */
 export function clampRestitution(session: ChallengeSession, value: number): number {
 	const ch = session.challenge;
@@ -510,19 +507,19 @@ export function clampRestitution(session: ChallengeSession, value: number): numb
 	return v;
 }
 
-/** Clamp a revolute-joint strength/speed against maxRJStrength/maxRJSpeed (:4122/:4154). */
+/** Clamp a revolute-joint strength/speed against maxRJStrength/maxRJSpeed. */
 export function clampRJ(session: ChallengeSession, value: number, which: "strength" | "speed"): number {
 	const cap = which === "strength" ? session.challenge.maxRJStrength : session.challenge.maxRJSpeed;
 	return Math.min(value, cap);
 }
 
-/** Clamp a prismatic (sliding) joint strength/speed against maxSJStrength/maxSJSpeed (:4127/:4159). */
+/** Clamp a prismatic (sliding) joint strength/speed against maxSJStrength/maxSJSpeed. */
 export function clampSJ(session: ChallengeSession, value: number, which: "strength" | "speed"): number {
 	const cap = which === "strength" ? session.challenge.maxSJStrength : session.challenge.maxSJSpeed;
 	return Math.min(value, cap);
 }
 
-/** Clamp a thruster strength against maxThrusterStrength (:4179). */
+/** Clamp a thruster strength against maxThrusterStrength. */
 export function clampThruster(session: ChallengeSession, value: number): number {
 	return Math.min(value, session.challenge.maxThrusterStrength);
 }
@@ -574,13 +571,13 @@ export function buildClimbChallenge(session: ChallengeSession): Part[] {
 	ch.buildAreas.push(buildArea);
 
 	const parts: Part[] = [];
-	// Start platform (:45-49).
+	// Start platform.
 	parts.push(terrainPart(new Rectangle(1, 11, 49.4, 1, false)));
-	// Stairs (:135-142): 29 rects.
+	// Stairs: 29 rects.
 	for (let i = 0; i < 29; i++) {
 		parts.push(terrainPart(new Rectangle(15 + (28 - i), (i + 1) * 0.75 - 11.5, i + 7.1, 0.75, false)));
 	}
-	// Boundary circles (:148-157).
+	// Boundary circles.
 	parts.push(terrainPart(new Circle(1, 15.02, 4.02, false)));
 	parts.push(terrainPart(new Circle(50.3, -6.8, 4, false)));
 	return parts;
@@ -591,7 +588,7 @@ export function buildClimbChallenge(session: ChallengeSession): Part[] {
  * Win: all user shapes above y=11 (2,1) AND right of x=44 (2,4), anded.
  * Restrictions: no cannons/thrusters/mouse-drag. Build area (1,1)-(15,11.1).
  * Terrain: the two platforms, nine monkey-bar pegs, the shape circles, and the
- * two triangle-strip cave walls plus the right wall rect (:47-344). Decorative
+ * two triangle-strip cave walls plus the right wall rect. Decorative
  * sGround graphics are renderer-only and omitted.
  */
 export function buildMonkeyBarsChallenge(session: ChallengeSession): Part[] {
@@ -618,20 +615,20 @@ export function buildMonkeyBarsChallenge(session: ChallengeSession): Part[] {
 	ch.buildAreas.push(buildArea);
 
 	const parts: Part[] = [];
-	// Two platforms (:47-56).
+	// Two platforms.
 	parts.push(terrainPart(new Rectangle(1, 11, 14.02, 1, false)));
 	parts.push(terrainPart(new Rectangle(40.65, 11, 20, 1, false)));
-	// Nine monkey-bar pegs (:57-63).
+	// Nine monkey-bar pegs.
 	for (let i = 0; i < 9; i++) {
 		parts.push(terrainPart(new Circle(15.52 + i * 2.955, 5.27, 0.15, false)));
 	}
-	// Shape circles at the platform ends (:64-88).
+	// Shape circles at the platform ends.
 	parts.push(terrainPart(new Circle(15.65, 12.47, 1.35, false)));
 	parts.push(terrainPart(new Circle(13.95, 13.54, 1.8, false)));
 	parts.push(terrainPart(new Circle(11.6, 15.5, 2.85, false)));
 	parts.push(terrainPart(new Circle(40.11, 12.27, 1.35, false)));
 	parts.push(terrainPart(new Circle(43, 14.75, 2.85, false)));
-	// Left cave-wall triangle strip (:89-279).
+	// Left cave-wall triangle strip.
 	const leftTris: [number, number, number, number, number, number][] = [
 		[1.51, 11.5, -0.51, 10.15, -5, 10],
 		[-0.51, 10.15, -1.54, 8.36, -5, 10],
@@ -672,7 +669,7 @@ export function buildMonkeyBarsChallenge(session: ChallengeSession): Part[] {
 		[16.65, -7.9, 16, -9.65, 14, -5],
 		[16, -9.65, 14.1, -10.95, 14, -5],
 	];
-	// Right cave-wall triangle strip (:280-339).
+	// Right cave-wall triangle strip.
 	const rightTris: [number, number, number, number, number, number][] = [
 		[45.5, 1.95, 44.57, 1.43, 42, -5],
 		[44.57, 1.43, 43.81, 0.2, 42, -5],
@@ -689,7 +686,7 @@ export function buildMonkeyBarsChallenge(session: ChallengeSession): Part[] {
 	];
 	for (const t of leftTris) parts.push(terrainPart(new Triangle(t[0], t[1], t[2], t[3], t[4], t[5])));
 	for (const t of rightTris) parts.push(terrainPart(new Triangle(t[0], t[1], t[2], t[3], t[4], t[5])));
-	// Right boundary wall (:340-344).
+	// Right boundary wall.
 	parts.push(terrainPart(new Rectangle(41.14, -31, 1, 20, false)));
 	return parts;
 }

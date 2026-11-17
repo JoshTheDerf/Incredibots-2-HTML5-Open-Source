@@ -1,5 +1,5 @@
-// CHARACTERIZATION — Mirroring (ControllerGame.mirrorHorizontal :3489 /
-// mirrorVertical :3732), ported into GameCore's `mirrorParts` command.
+// CHARACTERIZATION — Mirroring (ControllerGame.mirrorHorizontal /
+// mirrorVertical), ported into GameCore's `mirrorParts` command.
 //
 // Mirror clones each selected shape reflected about selectedParts[0]'s pivot and
 // rebinds selected joints/thrusters onto the clones, with a RevoluteJoint's
@@ -100,7 +100,7 @@ describe("mirrorParts — horizontal", () => {
 		expect(cloneJoint.part1).not.toBe(s.parts[0]);
 		expect(cloneJoint.part2).not.toBe(s.parts[1]);
 
-		// Jaybit mirror fix: the data-only trigger listen list propagates to the
+		// mirror fix: the data-only trigger listen list propagates to the
 		// mirrored clone (CE silently reset it).
 		expect(cloneJoint.triggerList).toBe("boost, launch");
 	});

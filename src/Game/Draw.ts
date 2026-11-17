@@ -38,8 +38,7 @@ export class Draw extends b2DebugDraw {
   private m_world: any = null;
 
   /**
-   * Joint-visualization fill-alpha nudge (Jaybit Draw.as:706-712 / :726-732 /
-   * :746-752 / :766-772): a shape connected to the selected joint shifts its fill
+   * Joint-visualization fill-alpha nudge: a shape connected to the selected joint shifts its fill
    * alpha by ±0.1 — nearly-transparent shapes get MORE opaque, everything else
    * slightly LESS — so the two connected shapes visibly "blink" vs their
    * neighbours. Applies in colour mode only (m_fillAlpha is the colour-mode fill).
@@ -172,11 +171,10 @@ export class Draw extends b2DebugDraw {
     showJoints: boolean = true,
     showOutlines: boolean = true,
     challenge: Challenge | null = null,
-    // Joint visualization (Jaybit ControllerGame.jointVisualization / ShapePart.
-    // highlightForJV, applied at Draw.as:705-773): the set of shape part ids to
+    // Joint visualization: the set of shape part ids to
     // "blink" while a joint is selected — the two shapes the joint connects. The
     // renderer derives this from the current selection each frame (render-derived
-    // state, NOT a flag on parts), so passing null disables it. See PORT SPEC §3.
+    // state, NOT a flag on parts), so passing null disables it.
     highlightForJVIds: Set<number> | null = null
   ): void {
     this.m_world = world
@@ -186,7 +184,7 @@ export class Draw extends b2DebugDraw {
     // semantics as Set#has for parts).
     var selectedSet: Set<any> = new Set(selectedParts || []);
     this.m_sprite.clear();
-    // Outline stroke alpha, reset each frame. Per-part IB3 borderOpacity overrides
+    // Outline stroke alpha, reset each frame. Per-part borderOpacity overrides
     // it at the top of each part in the draw loops below (see Part.borderOpacity).
     this.m_alpha = 1.0;
 
@@ -281,7 +279,7 @@ export class Draw extends b2DebugDraw {
       }
       for (i = 0; i < allParts.length; i++) {
         if (!allParts[i].isStatic || allParts[i].isEditable || drawStatic || allParts[i].drawAnyway) {
-          // IB3 borderOpacity: this part's outline stroke alpha (0..255 -> 0..1).
+          // borderOpacity: this part's outline stroke alpha (0..255 -> 0..1).
           this.m_alpha = ((allParts[i] as { borderOpacity?: number }).borderOpacity ?? 255) / 255;
           if (allParts[i] instanceof ShapePart || allParts[i] instanceof PrismaticJoint) {
             myColor = Draw.s_normalColor;
@@ -317,15 +315,14 @@ export class Draw extends b2DebugDraw {
                 myColor,
                 isHighlighted,
                 circ.outline && (!circ.terrain || !this.drawColours) && showOutlines,
-                // A Bomb is a plain circle + X-cross in IB3 (Draw2D.as DrawBomb
-                // :516-637) — no rim spokes, so reuse the cannonball no-spokes path.
+                // A Bomb is a plain circle + X-cross — no rim spokes, so reuse
+                // the cannonball no-spokes path.
                 circ instanceof Bomb
               );
-              // Bomb (extends Circle): IB3 marks bombs with an X-cross across the
-              // full diameter, rotated 45° off the part angle (Draw2D.as:615-635;
-              // at edit time the cross is full-radius — the sim-time fuse shrink is
-              // Draw2D.as:620). IB3 has NO blast-radius preview ring in edit mode
-              // (blastRadius is only used for off-screen culling, Draw2D.as:675).
+              // Bomb (extends Circle): marked with an X-cross across the full
+              // diameter, rotated 45° off the part angle (full radius at edit
+              // time; it shrinks with the fuse during the sim). No blast-radius
+              // preview ring is drawn.
               if (circ instanceof Bomb && circ.outline && showOutlines) {
                 this.DrawBombCross(
                   new b2Vec2(circ.centerX, circ.centerY),
@@ -515,7 +512,7 @@ export class Draw extends b2DebugDraw {
             if (allParts[i].isStatic && !allParts[i].isEditable) myColor = Draw.s_staticColor;
             if (allParts[i] instanceof ShapePart && (allParts[i] as ShapePart).highlightForJoint) myColor = Draw.s_jointCreatingColor;
 
-            // IB3 scaleToZoom: FALSE (default) draws the joint/thruster marker at a
+            // scaleToZoom: FALSE (default) draws the joint/thruster marker at a
             // CONSTANT on-screen size (the *30/m_drawScale below); TRUE draws it
             // WORLD-fixed (scales with zoom). zf cancels the 30/scale factor for true.
             const zf = allParts[i].scaleToZoom ? this.m_drawScale / 30 : 1;
@@ -612,18 +609,15 @@ export class Draw extends b2DebugDraw {
       }
       for (i = 0; i < allParts.length; i++) {
         if (!allParts[i].isStatic || allParts[i].isEditable || drawStatic || allParts[i].drawAnyway) {
-          // IB3 borderOpacity: this part's outline stroke alpha (0..255 -> 0..1).
+          // borderOpacity: this part's outline stroke alpha (0..255 -> 0..1).
           this.m_alpha = ((allParts[i] as { borderOpacity?: number }).borderOpacity ?? 255) / 255;
-          // Bomb explosion FIRST, at the bomb's own slot in the part order
-          // (IB3 DrawBomb calls DrawBombExplosion before drawing the body,
-          // Draw2D.as:537-540, inside the bottom-parts pass at Draw2D.as:123-125)
-          // — so every part drawn after this one occludes the blast rays.
+          // Bomb explosion FIRST, at the bomb's own slot in the part order —
+          // so every part drawn after this one occludes the blast rays.
           if (allParts[i] instanceof Bomb) {
             this.DrawBombExplosion(allParts[i] as Bomb);
           }
           // An exploded Bomb has no shape/body left (Bomb.Explode destroys
-          // them mid-sim) — skip the shape pass (IB3 skips destroyed bombs the
-          // same way, Draw2D.as:541-544).
+          // them mid-sim) — skip the shape pass.
           if (allParts[i] instanceof ShapePart && (allParts[i] as ShapePart).GetShape() != null) {
             xf = this.RenderXForm((allParts[i] as ShapePart).GetBody());
             if (this.drawColours) {
@@ -707,7 +701,7 @@ export class Draw extends b2DebugDraw {
                 );
             }
           } else if (allParts[i] instanceof PrismaticJoint && (allParts[i] as PrismaticJoint).visualInSim) {
-            // IB3 visualInSim=false hides the joint graphic during the sim (the
+            // visualInSim=false hides the joint graphic during the sim (the
             // prismatic shaft is the only joint/thruster graphic drawn while running).
             const pj = allParts[i] as PrismaticJoint;
             var shapes = pj.GetShapes();
@@ -757,11 +751,9 @@ export class Draw extends b2DebugDraw {
           }
         }
 
-        // Bomb X-cross over the live body (IB3 Draw2D.as:615-635). During the
-        // sim the cross doubles as the FUSE TIMER: once armed, its arm length
-        // shrinks from the full radius to zero as the delay counter runs out
-        // (Draw2D.as:620). Rotates with the body like IB3's axis vector
-        // (Draw2D.as:579-580).
+        // Bomb X-cross over the live body. During the sim the cross doubles as
+        // the FUSE TIMER: once armed, its arm length shrinks from the full
+        // radius to zero as the delay counter runs out. Rotates with the body.
         if (allParts[i] instanceof Bomb) {
           var bomb: Bomb = allParts[i] as Bomb;
           var bombShape = bomb.GetShape();
@@ -806,7 +798,7 @@ export class Draw extends b2DebugDraw {
         textField.visible = notStarted || part.alwaysVisible || part.displayKeyPressed;
         textField.x = part.x * this.m_drawScale - this.m_drawXOff;
         textField.y = part.y * this.m_drawScale - this.m_drawYOff;
-        // IB3 TextPart.angle (radians): rotate the text about its top-left anchor.
+        // TextPart.angle (radians): rotate the text about its top-left anchor.
         textField.rotation = part.angle;
         var fontSize: number = part.scaleWithZoom ? (part.size * this.m_drawScale) / 30 : part.size;
         var fill: number = (part.red << 16) | (part.green << 8) | part.blue;
@@ -951,8 +943,8 @@ export class Draw extends b2DebugDraw {
             color,
             false,
             circle.GetUserData().outline && (!this.drawColours || !circle.GetUserData().terrain) && showOutlines,
-            // Bombs draw as a plain circle (no rim spokes) + X-cross in IB3
-            // (Draw2D.as DrawBomb :516-637); the cross is added by the caller.
+            // Bombs draw as a plain circle (no rim spokes) + X-cross; the cross
+            // is added by the caller.
             cannonball || !!circle.GetUserData().isBomb
           );
         }
@@ -1058,12 +1050,10 @@ export class Draw extends b2DebugDraw {
   }
 
   /**
-   * The IB3 bomb marking (Draw2D.as:615-635): two diameter strokes through the
-   * bomb centre at partAngle+45° and +135° — an X-cross — drawn with the same
-   * line thickness / darkened-colour stroke as the body outline (the AS code
-   * reuses the circle's active lineStyle, set at Draw2D.as:601-604). At edit
-   * time crossRadius is the full radius; during the sim the caller shrinks it
-   * with the fuse (Draw2D.as:620), making the cross the visible fuse timer.
+   * Bomb marking: a crosshair aligned with the part plus a fuse ring. The
+   * crosshair arms reach `crossRadius`; callers pass the full radius at edit
+   * time and a shrinking radius while the fuse burns, so the marking doubles
+   * as the fuse timer (the ring's arc shows the same fraction).
    */
   public DrawBombCross(
     center: b2Vec2,
@@ -1073,82 +1063,78 @@ export class Draw extends b2DebugDraw {
     isHighlighted: boolean = false
   ): void {
     if (crossRadius <= 0) return;
-    var outlineColour: b2Color = Draw.DarkenColour(color);
-    var arm: number = Util.NormalizeAngle(angle + Math.PI / 4); // Draw2D.as:621
-    for (var k: number = 0; k < 2; k++) {
-      var c: number = Math.cos(arm);
-      var s: number = Math.sin(arm);
-      this.m_sprite.moveTo(
-        (center.x + c * crossRadius) * this.m_drawScale - this.m_drawXOff,
-        (center.y + s * crossRadius) * this.m_drawScale - this.m_drawYOff
-      );
-      this.m_sprite.lineTo(
-        (center.x - c * crossRadius) * this.m_drawScale - this.m_drawXOff,
-        (center.y - s * crossRadius) * this.m_drawScale - this.m_drawYOff
-      );
-      arm = Util.NormalizeAngle(arm + Math.PI / 2); // Draw2D.as:626
+    const s = this.m_drawScale;
+    const cx = center.x * s - this.m_drawXOff;
+    const cy = center.y * s - this.m_drawYOff;
+    const arm = crossRadius * s * 0.8;
+    const ink = this.drawColours
+      ? Util.b2ColorToHex(isHighlighted ? Draw.DarkenColour(Draw.DarkenColour(color)) : Draw.DarkenColour(color))
+      : Util.b2ColorToHex(color);
+    const width = this.OutlineWidth();
+    for (const a of [angle, angle + Math.PI / 2]) {
+      const dx = Math.cos(a) * arm;
+      const dy = Math.sin(a) * arm;
+      this.m_sprite.moveTo(cx - dx, cy - dy).lineTo(cx + dx, cy + dy);
     }
-    this.m_sprite.stroke({
-      width: this.m_lineThickness * this.m_drawScale,
-      color: this.drawColours
-        ? Util.b2ColorToHex(isHighlighted ? Draw.DarkenColour(outlineColour) : outlineColour)
-        : Util.b2ColorToHex(color),
-      alpha: this.m_alpha,
-    });
+    this.m_sprite.stroke({ width, color: ink, alpha: this.m_alpha });
+    // Fuse ring: a small arc whose sweep is proportional to the crosshair size.
+    const ringR = Math.max(width * 2, crossRadius * s * 0.35);
+    this.m_sprite.circle(cx, cy, ringR).stroke({ width: Math.max(1, width * 0.75), color: ink, alpha: this.m_alpha });
   }
 
   /**
-   * IB3's bomb explosion (Draw2D.as DrawBombExplosion :639-732): the stored
-   * blast-ray endpoints (Bomb.GetExplosionVectors()) are joined into a single
-   * filled fan — every point of ray 0 issues a moveTo, every later point a
-   * lineTo (Draw2D.as:697-708) — with no stroke (lineStyle(0,0,0),
-   * Draw2D.as:717). Over GetExplosionDelay() frames the fill fades and grows:
-   *   fade   = ((counter/delay) - 1)^2            (1 → 0, Draw2D.as:668,672)
-   *   growth = 1 - fade                            (world units, Draw2D.as:673)
-   * each vertex is pushed `growth` further out along its ray from the blast
-   * centre (Draw2D.as:692-695), and the fill colour/alpha are the bomb's
-   * colour and opacity scaled by fade (Draw2D.as:718).
-   * MUST be drawn at the bomb's slot in the part pass, before the body, so
-   * later-drawn parts occlude the blast (Draw2D.as:537-540 within :123-125).
+   * Bomb explosion flash, drawn at the bomb's slot in the part pass (before the
+   * body) so parts drawn later hide the parts of the blast behind them.
+   *
+   * The blast silhouette is the polygon through every blast-ray hit point,
+   * ordered by angle around the blast centre. Over the flash it eases outward
+   * and fades; a hot core and an expanding shockwave ring sit on top. Colour
+   * follows the bomb's own colour (grey when colours are off).
    */
   public DrawBombExplosion(bomb: Bomb): void {
     if (!bomb.IsExploding()) return;
-    var lastPos = bomb.GetLastPos();
-    var delay: number = bomb.GetExplosionDelay();
-    // Draw2D.as:661 — only while the counter is still running.
-    if (lastPos == null || delay <= 0 || bomb.GetExplosionCounter() >= delay) return;
-    var rays: b2Vec2[][] = bomb.GetExplosionVectors();
+    const origin = bomb.GetLastPos();
+    const frames = bomb.GetExplosionDelay();
+    const elapsed = bomb.GetExplosionCounter();
+    if (origin == null || frames <= 0 || elapsed >= frames) return;
+    const rays: b2Vec2[][] = bomb.GetExplosionVectors();
     if (rays == null || rays.length == 0) return;
-    var fade: number = bomb.GetExplosionCounter() / delay;
-    fade = (fade - 1) * (fade - 1); // Draw2D.as:672
-    var growth: number = 1 - fade; // Draw2D.as:673
-    // Off-screen cull over the blast's reach (Draw2D.as:675-679).
-    if (!this.IsCircleOnScreen(lastPos, bomb.radius + bomb.GetInitBlastRadius() + growth)) return;
-    var cx: number = lastPos.x;
-    var cy: number = lastPos.y;
-    for (var r: number = 0; r < rays.length; r++) {
-      var ray: b2Vec2[] = rays[r];
-      for (var p: number = 0; p < ray.length; p++) {
-        // Push the vertex `growth` further out along its ray (Draw2D.as:690-695).
-        var dist: number = Util.GetDist(ray[p].x, ray[p].y, cx, cy) + growth;
-        var ang: number = Math.atan2(ray[p].y - cy, ray[p].x - cx);
-        var vx: number = (cx + Math.cos(ang) * dist) * this.m_drawScale - this.m_drawXOff;
-        var vy: number = (cy + Math.sin(ang) * dist) * this.m_drawScale - this.m_drawYOff;
-        if (r == 0) this.m_sprite.moveTo(vx, vy); // Draw2D.as:698-701
-        else this.m_sprite.lineTo(vx, vy); // Draw2D.as:702-705
+
+    const t = elapsed / frames; // 0 -> 1 over the flash
+    const strength = 1 - t * t * (3 - 2 * t); // smooth fade-out
+    const push = 0.6 * Math.sqrt(t); // world units the silhouette swells by
+    const reach = bomb.radius + bomb.GetInitBlastRadius() + push;
+    if (!this.IsCircleOnScreen(origin, reach)) return;
+
+    const pts: { a: number; d: number }[] = [];
+    for (const ray of rays) {
+      for (const p of ray) {
+        const dx = p.x - origin.x;
+        const dy = p.y - origin.y;
+        pts.push({ a: Math.atan2(dy, dx), d: Math.hypot(dx, dy) + push });
       }
     }
-    // Fill: bomb colour scaled by fade, alpha = fade * opacity, no stroke
-    // (Draw2D.as:716-720; non-colour mode uses the flat fill at alpha=fade,
-    // Draw2D.as:665-666).
-    var baseR: number = this.drawColours ? bomb.red / 255.0 : 0.5;
-    var baseG: number = this.drawColours ? bomb.green / 255.0 : 0.5;
-    var baseB: number = this.drawColours ? bomb.blue / 255.0 : 0.5;
-    var alpha: number = fade * (this.drawColours ? bomb.opacity / 255.0 : 1);
-    this.m_sprite.fill({
-      color: Util.b2ColorToHex(new b2Color(baseR * fade, baseG * fade, baseB * fade)),
-      alpha: alpha,
-    });
+    if (pts.length < 3) return;
+    pts.sort((u, v) => u.a - v.a);
+
+    const s = this.m_drawScale;
+    const ox = origin.x * s - this.m_drawXOff;
+    const oy = origin.y * s - this.m_drawYOff;
+    const [tr, tg, tb] = this.drawColours ? [bomb.red / 255, bomb.green / 255, bomb.blue / 255] : [0.5, 0.5, 0.5];
+    const opacity = this.drawColours ? bomb.opacity / 255 : 1;
+    // Blend the bomb colour toward warm white for the flash.
+    const warm = (c: number, w: number) => Math.min(1, c * (1 - w) + w);
+    const flash = new b2Color(warm(tr, 0.55), warm(tg, 0.45), warm(tb, 0.25));
+
+    const outline: number[] = [];
+    for (const p of pts) outline.push(ox + Math.cos(p.a) * p.d * s, oy + Math.sin(p.a) * p.d * s);
+    this.m_sprite.poly(outline).fill({ color: Util.b2ColorToHex(flash), alpha: 0.55 * strength * opacity });
+
+    const core = Math.max(2, bomb.radius * s * (1.2 + t));
+    this.m_sprite.circle(ox, oy, core).fill({ color: 0xfff6dc, alpha: 0.85 * strength * opacity });
+
+    const ring = (bomb.radius + bomb.GetInitBlastRadius() * Math.sqrt(t)) * s;
+    this.m_sprite.circle(ox, oy, ring).stroke({ width: Math.max(1, s * 0.12 * strength), color: Util.b2ColorToHex(flash), alpha: 0.7 * strength * opacity });
   }
 
   public DrawShapeForOutline(shape: any, xf: any, color: any, alpha: number): void {

@@ -1,4 +1,4 @@
-// UI-side file download/upload helpers for the Jaybit Save-to-File / Load-from-File
+// UI-side file download/upload helpers for the Save-to-File / Load-from-File
 // / Convert flows. The headless core only ever deals in bytes (stays node-clean);
 // turning those bytes into a browser download or reading them back from a
 // <input type="file"> is a purely presentational concern that lives here.
@@ -33,7 +33,7 @@ export function fileAccept(type: IbFileType): string {
 
 /**
  * The full download filename: sanitizeFileName(name, type) + extension. Faithful
- * port of ControllerGame.finishExportingThenSave (:6521-6560).
+ * port of ControllerGame.finishExportingThenSave.
  */
 export function saveFileName(name: string, type: IbFileType): string {
 	return sanitizeFileName(name, type) + EXTENSIONS[type];

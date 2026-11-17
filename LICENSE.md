@@ -1,3 +1,18 @@
+# Botsmith — license and upstream notices
+
+Botsmith is a derivative work of **IncrediBots 2** (© 2010 Big Fish Games, Inc.,
+released as open source under the MIT license) and of **IncrediBots 2 Community
+Edition** (© 2010 IncrediFriends). The notices below are the original projects'
+copyright and permission notices, reproduced verbatim as their licenses require.
+They apply to the code and game data derived from those projects.
+
+Botsmith's own artwork, logo, sounds and music are original to Botsmith; it ships
+none of the original games' images or audio. "IncrediBots" is a trademark of its
+respective owners; Botsmith is an independent project and is not affiliated with
+or endorsed by Grubby Games, Big Fish Games or IncrediFriends.
+
+---
+
 Copyright (c) 2010 IncrediFriends
 
 The included files (the "Software") are provided and distributed free of

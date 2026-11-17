@@ -183,7 +183,7 @@ describe("replays record + restore the physics engine", () => {
 		const decoded = await decodeReplay(await encodeReplay(base));
 		expect(decoded.replay.physicsEngine).toBe(1);
 
-		// A replay encoded WITHOUT the engine field reads back as 0 (CE/Jaybit legacy).
+		// A replay encoded WITHOUT the engine field reads back as 0 (CE/legacy).
 		const { physicsEngine, ...legacy } = base;
 		void physicsEngine;
 		const decodedLegacy = await decodeReplay(await encodeReplay(legacy as ReplayData));

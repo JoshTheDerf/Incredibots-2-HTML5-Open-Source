@@ -126,8 +126,8 @@ const panelHeight = computed(() => (props.hasReplayId ? 240 : 210));
 }
 
 .action-btn {
-	width: 110px;
-	height: 35px;
+	min-width: 110px;
+	min-height: 35px;
 	font-size: 11px;
 }
 

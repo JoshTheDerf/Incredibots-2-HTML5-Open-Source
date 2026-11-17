@@ -1,28 +1,48 @@
 // Node-clean challenge (de)serialization.
 //
-// Faithful port of ONLY the pure Challenge <-> ByteArray decoding that lives in
-// src/General/Database.ts (ExtractChallengeFromByteArray :1814-1912, which in
-// turn calls ExtractPartsFromByteArray :1955-2110). Extracted here — exactly as
+// Derived from the pure Challenge <-> ByteArray encoding of the original
+// IncrediBots 2 source (src/General/Database.ts), extracted — as
 // robotSerialization.ts extracts the robot path — so the headless GameCore can
-// decode the built-in Race / Spaceship challenge blobs WITHOUT importing the
-// heavy Database.ts (which pulls in ControllerGame / Gui / pixi through its dead
-// network code and would fail the check:core node-headless gate).
+// (de)serialize challenges WITHOUT importing the heavy Database.ts.
 //
-// The two built-in challenges (ControllerRace / ControllerSpaceship ctors) load
-// a pre-authored challenge from a zlib-compressed ByteArray blob (Resource.cRace
-// / cSpaceship, the race.dat / spaceship.dat assets):
+// The built-in Race / Spaceship challenges are raw zlib-compressed challenge
+// bodies (race.dat / spaceship.dat): decodeChallengeBlob only uncompresses and
+// reads the body; it does not skip a header.
 //
-//   cRace.uncompress();
-//   const challenge = Database.ExtractChallengeFromByteArray(cRace);
+// CHALLENGE CODE FORMAT (base64 of a zlib-compressed big-endian stream):
 //
-// (ControllerRace.ts:18-24, ControllerSpaceship.ts:19-25). The blob is a raw
-// zlib-compressed challenge ByteArray — NOT the base64 + name/desc/shared header
-// wrapper that ExportChallenge/ImportChallenge use. So decodeChallengeBlob only
-// uncompresses then extracts; it does not skip a header.
+//   [UTF VERSION_PREFIX, UTF version+" ibch"]   optional header
+//   UTF name, UTF desc, int32 shared (1), int32 exposure+2     (no "prop" int)
+//   body:
+//     AMF3   parts (same codec as robots)
+//     AMF3   settings
+//     bool x10  circles, rectangles, triangles, fixed joints, rotating joints,
+//               sliding joints, thrusters, fixate, mouse drag, bot control
+//     double    minDensity, maxDensity
+//     [double x4  minFriction, maxFriction, minRestitution, maxRestitution]
+//                 (ONLY in the "inline material limits" layout, see below)
+//     double x5 maxRJStrength, maxRJSpeed, maxSJStrength, maxSJSpeed,
+//               maxThrusterStrength
+//     AMF3   buildAreas, winConditions, lossConditions
+//     bool   winConditionsAnded
+//     -- each of the following groups is optional (stops at end of stream):
+//     float32 x3  cameraX, cameraY, zoomLevel
+//     bool x2     nonCollidingAllowed, showConditions
+//     bool        cannonsAllowed
+//     bool        triggersAllowed, collisionGroupsAllowed     (current layout)
+//     double x4   min/maxFriction, min/maxRestitution
+//     bool        subCollisionsAllowed
+//
+// Three body layouts exist in the wild. The body is position-dependent (raw
+// booleans/doubles), so the reader picks the layout by trying them in turn:
+//   current               — as above, material limits at the end;
+//   inlineMaterialLimits  — the four material doubles sit after maxDensity,
+//                           followed by a single trailing triggersAllowed;
+//   classic               — the original IB2 body with no trailing fields.
+// Headerless codes are always classic.
 //
 // Only ByteArray, the Part classes, Util, SandboxSettings, WinCondition,
-// LossCondition, Challenge and b2AABB are referenced — all node-clean (verified
-// reachable by scripts/check-core-node.mjs).
+// LossCondition, Challenge and b2AABB are referenced — all node-clean.
 
 import { b2AABB } from "../Box2D";
 import { ByteArray } from "../General/ByteArray";
@@ -36,6 +56,7 @@ import {
 	INIT_PHYS_SCALE,
 	putPartsIntoByteArray,
 	readVersionedNameHeader,
+	type CosmeticDefaults,
 } from "./robotSerialization";
 import { sniffFileBytes, TYPE_TAG_CHALLENGE, VERSION_PREFIX, VERSION_STRING } from "./serializationVersion";
 import { SandboxSettings } from "../Game/SandboxSettings";
@@ -46,9 +67,7 @@ import { ShapePart } from "../Parts/ShapePart";
 
 // --- Part array <-> ByteArray (AMF3 object graph) --------------------------
 //
-// Challenges share the EXACT part encoding with robots (Database.ts
-// ExtractPartsFromByteArray :1955-2110 / PutPartsIntoByteArray :1914-1954), so
-// the codec — extractPartsFromByteArray, putPartsIntoByteArray,
+// Challenges share the EXACT part encoding with robots, so the codec — extractPartsFromByteArray, putPartsIntoByteArray,
 // applyWaterSettings, INIT_PHYS_SCALE — is imported from robotSerialization.ts,
 // the single canonical copy (byte-identical by design).
 //
@@ -58,28 +77,14 @@ import { ShapePart } from "../Parts/ShapePart";
 // reset + the writer's fresh-table-per-writeObject), so each readObject() below
 // starts with a clean reference context automatically — no manual reset needed.
 
-/** Only ShapeParts count as "shapes" for condition shape1/shape2 index resolution (Database.IsShape). */
+/** Only ShapeParts count as "shapes" for condition shape1/shape2 index resolution. */
 function isShape(p: Part): boolean {
 	return p instanceof ShapePart;
 }
 
 // --- Challenge <- ByteArray -----------------------------------------------
-//
-// Jaybit version dispatch (Database.as): the challenge body is
-// position-dependent (raw booleans/doubles, not AMF), so 2.33 dispatches by
-// PARSE FAILURE, not by the embedded version string. Prefix-less codes/blobs
-// go straight to the CE-layout reader (Legacy2_24, :989-1100); prefixed codes
-// use the 2.33 reader (:3246-3378), whose exception falls back through
-// Legacy2_31 (:1221-1352 — 2.31.x stored min/maxFriction + min/maxRestitution
-// INLINE between maxDensity and maxRJStrength, hence incompatible) to
-// Legacy2_30 (:1107-1219 — plain CE layout re-read). Each retry rewinds to the
-// pre-parts position (`lastDataPos`, :3258 / :1234 / :1112).
-//
-// The common body reads, in order: settings (AMF3 object) -> 10 permission
-// booleans -> minDensity/maxDensity [-> 4 inline friction doubles, 2.31 only]
-// -> 5 limit doubles -> buildAreas -> winConditions -> lossConditions ->
-// winConditionsAnded -> (optional) camera floats (clamped, §5) -> (optional)
-// nonColliding/showConditions -> (optional) cannons, defaulted when absent.
+
+type ChallengeLayout = "current" | "inlineMaterialLimits" | "classic";
 
 function readChallengeBodyAfterParts(data: ByteArray, partData: Part[], inlineFriction: boolean): Challenge {
 	const settings = data.readObject() as any;
@@ -112,7 +117,7 @@ function readChallengeBodyAfterParts(data: ByteArray, partData: Part[], inlineFr
 	c.minDensity = data.readDouble();
 	c.maxDensity = data.readDouble();
 	if (inlineFriction) {
-		// 2.31.x-only inline material limits (Database.as:1253-1256).
+		// inlineMaterialLimits layout only.
 		c.minFriction = data.readDouble();
 		c.maxFriction = data.readDouble();
 		c.minRestitution = data.readDouble();
@@ -189,8 +194,8 @@ function readChallengeBodyAfterParts(data: ByteArray, partData: Part[], inlineFr
 		c.cameraX = data.readFloat();
 		c.cameraY = data.readFloat();
 		c.zoomLevel = data.readFloat();
-		// Camera-zoom fix (§5): every Jaybit challenge reader clamps the three
-		// floats on load (Database.as:1067-1085 / :1186-1204 / :1315-1332 / :3334-3352).
+		// MAX_VALUE written as float32 reads back as +Infinity ("not set"):
+		// map it to origin + default zoom.
 		if (c.cameraX === Number.POSITIVE_INFINITY || c.cameraX === Number.MAX_VALUE) c.cameraX = 0;
 		if (c.cameraY === Number.POSITIVE_INFINITY || c.cameraY === Number.MAX_VALUE) c.cameraY = 0;
 		if (c.zoomLevel === Number.POSITIVE_INFINITY || c.zoomLevel === Number.MAX_VALUE) c.zoomLevel = INIT_PHYS_SCALE;
@@ -212,68 +217,50 @@ function readChallengeBodyAfterParts(data: ByteArray, partData: Part[], inlineFr
 	return c;
 }
 
-/**
- * The 2.33 reader (Database.as:3246-3378): CE body + the seven appended
- * fields, each guarded by end-of-stream so pre-2.33 blobs default exactly as
- * Jaybit (:3367-3372 — note triggersAllowed defaults FALSE on old data, while
- * the in-memory Challenge constructor default is true). Parts are read outside
- * the try (as Jaybit); a body parse failure falls back to Legacy2_31.
- */
-function extractChallengeFromByteArray(data: ByteArray): Challenge {
-	const lastDataPos = data.position;
+const more = (data: ByteArray): boolean => data.position !== data.length;
+
+/** Read a challenge body (parts onward) in one specific layout. Throws on a layout mismatch. */
+function readChallenge(data: ByteArray, layout: ChallengeLayout): Challenge {
 	const partData = extractPartsFromByteArray(data);
-	try {
-		const c = readChallengeBodyAfterParts(data, partData, false);
-		c.triggersAllowed = data.position !== data.length ? data.readBoolean() : false;
-		c.collisionGroupsAllowed = data.position !== data.length ? data.readBoolean() : false;
-		c.minFriction = data.position !== data.length ? data.readDouble() : Number.MAX_VALUE;
-		c.maxFriction = data.position !== data.length ? data.readDouble() : Number.MAX_VALUE;
-		c.minRestitution = data.position !== data.length ? data.readDouble() : Number.MAX_VALUE;
-		c.maxRestitution = data.position !== data.length ? data.readDouble() : Number.MAX_VALUE;
-		c.subCollisionsAllowed = data.position !== data.length ? data.readBoolean() : true;
-		return c;
-	} catch {
-		return extractChallengeFromByteArrayLegacy2_31(data, lastDataPos);
+	const c = readChallengeBodyAfterParts(data, partData, layout === "inlineMaterialLimits");
+	if (layout === "classic") return c;
+	// Fields absent from older data default to "not allowed" / "no limit" —
+	// note triggersAllowed is FALSE here even though a new Challenge defaults
+	// it to true.
+	c.triggersAllowed = more(data) ? data.readBoolean() : false;
+	if (layout === "inlineMaterialLimits") return c;
+	c.collisionGroupsAllowed = more(data) ? data.readBoolean() : false;
+	c.minFriction = more(data) ? data.readDouble() : Number.MAX_VALUE;
+	c.maxFriction = more(data) ? data.readDouble() : Number.MAX_VALUE;
+	c.minRestitution = more(data) ? data.readDouble() : Number.MAX_VALUE;
+	c.maxRestitution = more(data) ? data.readDouble() : Number.MAX_VALUE;
+	c.subCollisionsAllowed = more(data) ? data.readBoolean() : true;
+	return c;
+}
+
+/** Try the layouts newest-first, rewinding between attempts; classic is the last resort. */
+function readChallengeAnyLayout(data: ByteArray): Challenge {
+	const start = data.position;
+	for (const layout of ["current", "inlineMaterialLimits"] as const) {
+		try {
+			return readChallenge(data, layout);
+		} catch {
+			data.position = start;
+		}
 	}
-}
-
-/** 2.31.x layout: inline friction doubles + a single trailing triggersAllowed (:1221-1352). */
-function extractChallengeFromByteArrayLegacy2_31(data: ByteArray, lastDataPos: number): Challenge {
-	data.position = lastDataPos;
-	const partData = extractPartsFromByteArray(data);
-	try {
-		const c = readChallengeBodyAfterParts(data, partData, true);
-		c.triggersAllowed = data.position !== data.length ? data.readBoolean() : false;
-		return c;
-	} catch {
-		return extractChallengeFromByteArrayLegacy2_30(data, lastDataPos);
-	}
-}
-
-/** 2.30 layout: plain CE body re-read after a rewind (:1107-1219). */
-function extractChallengeFromByteArrayLegacy2_30(data: ByteArray, lastDataPos: number): Challenge {
-	data.position = lastDataPos;
-	const partData = extractPartsFromByteArray(data);
-	return readChallengeBodyAfterParts(data, partData, false);
-}
-
-/** Plain CE layout, no rewind — the reader for prefix-less codes (:989-1100). */
-function extractChallengeFromByteArrayLegacy2_24(data: ByteArray): Challenge {
-	const partData = extractPartsFromByteArray(data);
-	return readChallengeBodyAfterParts(data, partData, false);
+	return readChallenge(data, "classic");
 }
 
 // --- Challenge -> ByteArray -----------------------------------------------
 //
-// Verbatim port of Database.PutChallengeIntoByteArray (Database.ts:1726-1812),
-// the inverse of extractChallengeFromByteArray. Writes: parts (AMF3) -> settings
+// Writes the CURRENT layout (the inverse of readChallenge):  parts (AMF3) -> settings
 // -> 10 permission booleans -> 7 numeric limit doubles -> buildAreas -> win/loss
 // conditions (with resolved shape indices) -> winConditionsAnded -> camera floats
 // -> nonColliding/showConditions/cannons booleans. Conditions whose required
 // shape reference could not be resolved are dropped exactly as the legacy does.
 
-function putChallengeIntoByteArray(challenge: Challenge): ByteArray {
-	const b = putPartsIntoByteArray(challenge.allParts, new ByteArray());
+function putChallengeIntoByteArray(challenge: Challenge, cosmeticDefaults?: CosmeticDefaults): ByteArray {
+	const b = putPartsIntoByteArray(challenge.allParts, new ByteArray(), cosmeticDefaults);
 	// The legacy re-decodes the just-written parts to get the SAME re-ordered
 	// shape array the reader will see, so condition shape indices line up.
 	b.position = 0;
@@ -364,8 +351,7 @@ function putChallengeIntoByteArray(challenge: Challenge): ByteArray {
 	b.writeBoolean(challenge.nonCollidingAllowed);
 	b.writeBoolean(challenge.showConditions);
 	b.writeBoolean(challenge.cannonsAllowed);
-	// The seven Jaybit-appended fields, in the exact 2.33 order
-	// (PutChallengeIntoByteArray, Database.as:3622-3628).
+	// Trailing fields of the current layout.
 	b.writeBoolean(challenge.triggersAllowed);
 	b.writeBoolean(challenge.collisionGroupsAllowed);
 	b.writeDouble(challenge.minFriction);
@@ -381,20 +367,17 @@ export interface DecodedChallenge {
 	challenge: Challenge;
 	name: string;
 	desc: string;
-	/** The embedded "2.33.0.1 ibch"-style version string; null on legacy CE codes. */
+	/** The embedded "2.34.0.0 ibch"-style version string; null on headerless codes. */
 	version: string | null;
 	/** Decoded exposure (SaveWindow enum) — legacy codes map to public+editable. */
 	exposure: ExposureFlags;
 }
 
 /**
- * Decode a challenge EXPORT STRING into a Challenge + header metadata.
- * Faithful port of Jaybit's Database.ImportChallenge (:275-308): base64-decode
- * -> uncompress -> the prefix sentinel dance -> shared/exposure ints (the
- * challenge header has NO "prop" int, unlike robots) -> then PREFIXED codes go
- * to the 2.33 reader (whose parse failure falls through the Legacy2_31 ->
- * Legacy2_30 chain) while prefix-less legacy codes go straight to the CE-layout
- * Legacy2_24 reader. Node-clean.
+ * Decode a challenge EXPORT STRING into a Challenge + header metadata:
+ * base64-decode -> uncompress -> optional version header -> name/desc ->
+ * shared/exposure ints (no "prop" int, unlike robots) -> body (layout chosen as
+ * described at the top of this file).
  */
 export async function decodeChallengeWithMeta(challengeStr: string): Promise<DecodedChallenge> {
 	const decoder = new Base64Decoder();
@@ -410,7 +393,7 @@ function decodeChallengeFromHeaderedBytes(b: ByteArray): DecodedChallenge {
 	const desc = b.readUTF();
 	b.readInt(); // shared
 	const exposure = decodeExposureInt(b.readInt());
-	const challenge = version !== null ? extractChallengeFromByteArray(b) : extractChallengeFromByteArrayLegacy2_24(b);
+	const challenge = version !== null ? readChallengeAnyLayout(b) : readChallenge(b, "classic");
 	return { challenge, name, desc, version, exposure };
 }
 
@@ -426,8 +409,7 @@ export async function decodeChallenge(challengeStr: string): Promise<Challenge> 
  * Decode a user .ibch FILE (or a text code pasted into a file): bytes starting
  * with "eN" are a base64 text code; anything else is the raw compressed blob
  * WITH the name/desc/exposure header (unlike the headerless built-in .dat
- * blobs — keep decodeChallengeBlob for those). Mirrors Jaybit's
- * LoadChallengeFromFileBytes (:1575-1608).
+ * blobs — keep decodeChallengeBlob for those).
  */
 export async function decodeChallengeFile(bytes: ArrayBuffer | Uint8Array): Promise<DecodedChallenge> {
 	const sniffed = sniffFileBytes(bytes);
@@ -440,25 +422,23 @@ export async function decodeChallengeFile(bytes: ArrayBuffer | Uint8Array): Prom
 
 /**
  * Build the compressed challenge export blob (= .ibch file bytes = the base64
- * payload of the text code). Header layout is Jaybit's ExportChallenge
- * (Database.as:1948-1974): prefix UTF, version + " ibch" UTF, name, desc,
- * writeInt(1) shared, writeInt(expo + 2) — NO third int (robots have "prop",
- * challenges do not) — then the PutChallengeIntoByteArray body, compressed.
+ * payload of the text code). Layout: see CHALLENGE CODE FORMAT above.
  */
 async function buildChallengeExportBytes(
 	challenge: Challenge,
 	name: string,
 	desc: string,
 	expo: number,
+	cosmeticDefaults?: CosmeticDefaults,
 ): Promise<ByteArray> {
-	const challengeData = putChallengeIntoByteArray(challenge);
+	const challengeData = putChallengeIntoByteArray(challenge, cosmeticDefaults);
 	const exportData = new ByteArray();
 	exportData.writeUTF(VERSION_PREFIX);
 	exportData.writeUTF(VERSION_STRING + TYPE_TAG_CHALLENGE);
 	exportData.writeUTF(name);
 	exportData.writeUTF(desc);
 	exportData.writeInt(1); // shared
-	exportData.writeInt(expo + 2); // exposure (Jaybit writes expo + 2)
+	exportData.writeInt(expo + 2); // exposure, stored offset by 2
 	challengeData.position = 0;
 	exportData.writeBytes(challengeData);
 	await exportData.compress();
@@ -466,40 +446,40 @@ async function buildChallengeExportBytes(
 }
 
 /**
- * Encode a Challenge to the export STRING (base64 of the zlib-compressed
- * Jaybit-format blob). Round-trips with decodeChallenge / loads in Jaybit.
+ * Encode a Challenge to the export STRING (base64 of the zlib-compressed blob).
+ * Round-trips with decodeChallenge.
  */
 export async function encodeChallenge(
 	challenge: Challenge,
 	name = "",
 	desc = "",
 	expo: number = EXPO_PUBLIC_EDITABLE,
+	cosmeticDefaults?: CosmeticDefaults,
 ): Promise<string> {
-	const exportData = await buildChallengeExportBytes(challenge, name, desc, expo);
+	const exportData = await buildChallengeExportBytes(challenge, name, desc, expo, cosmeticDefaults);
 	return exportData.buffer.toString("base64");
 }
 
 /**
  * Encode a Challenge to .ibch FILE bytes — byte-identical to the base64-decode
- * of encodeChallenge's string (files carry no extra framing, §3).
+ * of encodeChallenge's string (files carry no extra framing).
  */
 export async function exportChallengeFile(
 	challenge: Challenge,
 	name = "",
 	desc = "",
 	expo: number = EXPO_PUBLIC_EDITABLE,
+	cosmeticDefaults?: CosmeticDefaults,
 ): Promise<Uint8Array> {
-	const exportData = await buildChallengeExportBytes(challenge, name, desc, expo);
+	const exportData = await buildChallengeExportBytes(challenge, name, desc, expo, cosmeticDefaults);
 	return new Uint8Array(exportData.buffer);
 }
 
 /**
  * Decode a built-in challenge blob (race.dat / spaceship.dat bytes) into a live
- * Challenge. Mirrors the ControllerRace / ControllerSpaceship ctor path
- * (ControllerRace.ts:19-20): construct a ByteArray from the compressed bytes,
- * uncompress it, then ExtractChallengeFromByteArray — the 2.33 reader, exactly
- * as Jaybit's built-in loaders, so the CE-era blobs pick up the Jaybit
- * absent-trailer defaults (triggersAllowed=false etc.). `blob` is the raw asset
+ * Challenge: uncompress, then read the body trying every layout, so the old
+ * blobs pick up the current layout's absent-trailer defaults
+ * (triggersAllowed=false etc.). `blob` is the raw asset
  * bytes (from `fetch(resource).arrayBuffer()` in the browser, or `readFileSync`
  * in tests). async because ByteArray.uncompress() is async.
  */
@@ -507,5 +487,5 @@ export async function decodeChallengeBlob(blob: ArrayBuffer | Uint8Array): Promi
 	const b = new ByteArray(blob as ArrayBuffer);
 	await b.uncompress();
 	b.position = 0;
-	return extractChallengeFromByteArray(b);
+	return readChallengeAnyLayout(b);
 }

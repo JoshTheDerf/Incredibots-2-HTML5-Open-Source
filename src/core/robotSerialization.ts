@@ -1,24 +1,36 @@
 // Node-clean robot (de)serialization.
 //
-// This is a faithful port of ONLY the pure part-array <-> ByteArray encoding
-// that lives in src/General/Database.ts (PutPartsIntoByteArray /
-// ExtractPartsFromByteArray + PutRobotIntoByteArray / ExtractRobotFromByteArray
-// + the Export/Import wrappers). It is extracted here so the headless GameCore
-// can (de)serialize robots WITHOUT importing Database.ts wholesale — Database
-// pulls in ControllerGame / Gui / pixi through its dead network code, which
-// would fail the check:core node-headless gate.
+// Derived from the pure part-array <-> ByteArray encoding of the original
+// IncrediBots 2 source (src/General/Database.ts: PutPartsIntoByteArray /
+// ExtractPartsFromByteArray / PutRobotIntoByteArray / ExtractRobotFromByteArray),
+// extracted so the headless GameCore can (de)serialize robots WITHOUT importing
+// Database.ts, which pulls in ControllerGame / Gui / pixi.
 //
-// The byte format is IDENTICAL to the legacy game's robot export, so bots
-// exported from this stack load in the legacy game and vice-versa:
+// ROBOT CODE FORMAT (base64 of a zlib-compressed big-endian stream):
 //
-//   export string = base64( zlib-deflate(
-//     UTF name, UTF desc, int shared, int allowEdits, int prop,   // header
-//     writeObject(partsToStore),                                  // parts (AMF3)
-//     writeObject(settings), float cameraX, float cameraY, float zoomLevel
-//   ))
+//   [UTF VERSION_PREFIX, UTF version+" ibro"]   optional header (see
+//                                               serializationVersion.ts); absent
+//                                               on original IB2 codes
+//   UTF    name
+//   UTF    description
+//   int32  shared        (always 1 when written)
+//   int32  exposure + 2  (see exposure.ts)
+//   int32  prop          (always 0 when written)
+//   AMF3   parts         array of part objects: every public field of each part,
+//                        tagged by `type`; shapes/text precede joints/thrusters,
+//                        which reference shapes by array index
+//                        (part1Index/part2Index, shapeIndex)
+//   AMF3   settings      SandboxSettings (all public fields)
+//   float32 cameraX, cameraY, zoomLevel   (MAX_VALUE = "not set")
+//
+// Fields added after the original IB2 format (materials, collision layers,
+// triggers, water, bombs, polygons, ...) are OPTIONAL on read: when absent the
+// documented default is used, so every older code still loads.
+//
+// IncrediBots 3 saves use a different layout and are routed to ib3Import.ts.
 //
 // Only ByteArray, the Part classes, Util, SandboxSettings and Base64Decoder are
-// referenced — all node-clean (verified reachable by scripts/check-core-node.mjs).
+// referenced — all node-clean (verified by scripts/check-core-node.ts).
 
 import { b2Vec2 } from "../Box2D";
 import { ByteArray } from "../General/ByteArray";
@@ -27,6 +39,7 @@ import { SandboxSettings } from "../Game/SandboxSettings";
 import { Base64Decoder } from "../mx/utils/Base64Decoder";
 import { DEFAULT_FRICTION, DEFAULT_RESTITUTION, TRIGGER_NONE } from "../Parts/partDefaults";
 import { decodeExposureInt, EXPO_PUBLIC_EDITABLE, type ExposureFlags } from "./exposure";
+import { bakePartCosmetics, loadedPartCosmetics } from "./partCosmetics";
 import { decodeIB3FromByteArray, looksLikeIB3, type IB3Meta } from "./ib3Import";
 import { sniffFileBytes, TYPE_TAG_ROBOT, VERSION_PREFIX, VERSION_STRING } from "./serializationVersion";
 import { Bomb } from "../Parts/Bomb";
@@ -54,18 +67,17 @@ export interface DecodedRobot {
 	/** Header metadata (Wave 3a). Blob decodes (headerless .dat assets) carry defaults. */
 	name: string;
 	desc: string;
-	/** The embedded "2.33.0.1 ibro"-style version string; null on legacy CE codes. */
+	/** The embedded "2.34.0.0 ibro"-style version string; null on headerless codes. */
 	version: string | null;
 	/** Decoded exposure (SaveWindow enum) — legacy codes map to public+editable. */
 	exposure: ExposureFlags;
 	/**
-	 * Present ONLY when the code was an IB3 import (see ib3Import.ts): IB3
-	 * provenance (name/creator/version/type) for a UI notice. Undefined for
-	 * native/Jaybit/CE codes.
+	 * Present ONLY when the code was an IncrediBots 3 import (see ib3Import.ts):
+	 * its header (name/creator/version/type) for a UI notice.
 	 */
 	ib3?: IB3Meta;
 	/**
-	 * Lossy-conversion notes from an IB3 import (fields IB2 can't represent,
+	 * Lossy-conversion notes from an IncrediBots 3 import (fields we can't represent,
 	 * approximated geometry, clamped materials). Empty/undefined for native codes.
 	 */
 	warnings?: string[];
@@ -78,18 +90,18 @@ function defaultHeaderMeta(): Pick<DecodedRobot, "name" | "desc" | "version" | "
 
 // --- Part array <-> ByteArray (AMF3 object graph) -------------------------
 //
-// Ported verbatim from Database.PutPartsIntoByteArray (Database.ts:1914). The
-// parts are re-ordered so all shapes/text precede all joints/thrusters, and
+// The parts are re-ordered so all shapes/text precede all joints/thrusters, and
 // joints/thrusters record the ARRAY INDEX of the shape(s) they reference (AMF
 // can't store live object references across the boundary reliably), then the
-// whole array is written as a single AMF3 object.
+// whole array is written as a single AMF3 object (as the original IB2 encoder
+// did, src/General/Database.ts).
 
-/** Only parts flagged drawAnyway are stored (Database.IsPartOfRobot :1718). */
+/** Only parts flagged drawAnyway are stored (terrain etc. is not). */
 function isPartOfRobot(p: Part): boolean {
 	return p.drawAnyway;
 }
 
-/** hasOwnProperty probe for optional AMF part fields (Jaybit's absent-field defaults). */
+/** hasOwnProperty probe for optional AMF part fields. */
 function has(od: object, key: string): boolean {
 	return Object.prototype.hasOwnProperty.call(od, key);
 }
@@ -98,7 +110,7 @@ function has(od: object, key: string): boolean {
  * Parse a Polygon's optional bézier fields from a decoded AMF part object. The
  * curved-polygon addition serializes `pointTypes` (number[]), `handlesIn` and
  * `handlesOut` (b2Vec2-shaped {x,y}[] offsets, like `vertices`) as public fields.
- * Absent on pre-bézier codes and every IB3-import code → all-undefined, which the
+ * Absent on pre-bézier codes → all-undefined, which the
  * Polygon ctor treats as an all-VERTEX straight polygon (backward compatible).
  * Exported so challengeSerialization reuses the exact same round-trip.
  */
@@ -128,8 +140,15 @@ export function readBezierFields(od: any): {
 	return { pointTypes, handlesIn, handlesOut };
 }
 
+/**
+ * The exporting player's equipped cosmetics { slot: sku }. When given, parts
+ * built in the editor get them baked in on export (see partCosmetics.ts
+ * bakePartCosmetics) so the saved bot looks the same to everyone.
+ */
+export type CosmeticDefaults = Record<string, string>;
+
 /** Exported so challengeSerialization reuses the exact same part codec (byte-identical by design). */
-export function putPartsIntoByteArray(parts: Part[], b: ByteArray): ByteArray {
+export function putPartsIntoByteArray(parts: Part[], b: ByteArray, cosmeticDefaults?: CosmeticDefaults): ByteArray {
 	parts = parts.filter(isPartOfRobot);
 
 	// All Shape/Text definitions must come earlier in the array than all joints.
@@ -168,15 +187,23 @@ export function putPartsIntoByteArray(parts: Part[], b: ByteArray): ByteArray {
 		}
 	}
 
-	b.writeObject(partsToStore);
+	// Bake the exporter's equipped looks into the WRITTEN copy only: the live
+	// parts keep following the equipped items while the editor stays open.
+	const live = cosmeticDefaults ? partsToStore.map((p) => p.cosmetics) : null;
+	if (cosmeticDefaults) for (const p of partsToStore) p.cosmetics = bakePartCosmetics(p.cosmetics, cosmeticDefaults);
+	try {
+		b.writeObject(partsToStore);
+	} finally {
+		if (live) partsToStore.forEach((p, i) => (p.cosmetics = live[i]));
+	}
 	return b;
 }
 
 /**
- * Read the IB3-superset fields that live on Part (graphicType/borderOpacity/
- * locked/visualInSim/scaleToZoom) off a decoded object onto the built part.
- * Absent on pre-superset codes -> the Part defaults (0/255/false/true/false =
- * classic behaviour). The encoder writes them automatically (public fields).
+ * Read the optional display fields that live on Part (graphicType/
+ * borderOpacity/locked/visualInSim/scaleToZoom/cosmetics). Absent on older codes -> the
+ * Part defaults (0/255/false/true/false = classic behaviour). The encoder
+ * writes them automatically (public fields).
  */
 function readSupersetPartFields(p: Part, od: any): void {
 	if (has(od, "graphicType")) p.graphicType = Math.trunc(od.graphicType);
@@ -184,6 +211,9 @@ function readSupersetPartFields(p: Part, od: any): void {
 	if (has(od, "locked")) p.locked = Boolean(od.locked);
 	if (has(od, "visualInSim")) p.visualInSim = Boolean(od.visualInSim);
 	if (has(od, "scaleToZoom")) p.scaleToZoom = Boolean(od.scaleToZoom);
+	// Per-part cosmetics (Botsmith). A loaded part is always "fixed": it shows
+	// only its author's choices (absent on older codes -> plain).
+	p.cosmetics = loadedPartCosmetics(has(od, "cosmetics") ? od.cosmetics : "");
 }
 
 /** Exported so challengeSerialization reuses the exact same part codec (byte-identical by design). */
@@ -203,14 +233,12 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 		) {
 			let shape: ShapePart;
 			if (od.type === "Circle") {
-				// checkLimits=true on load, as Jaybit (Database.as:2129; CE passed false).
+				// checkLimits=true on load (clamps out-of-range radii).
 				shape = new Circle(od.centerX, od.centerY, od.radius, true);
 			} else if (od.type === "Bomb") {
-				// IB3 Bomb (P2 port). Every bomb field is optional-guarded so a code
-				// missing them still loads with the Bomb.as defaults. NOTE: legacy
-				// Jaybit/CE clients do not know the "Bomb" type tag and silently DROP
-				// bombs from codes exported here — accepted (same one-way
-				// compatibility as other Jaybit-only additions).
+				// Every bomb field is optional so a code missing them still loads with
+				// the Bomb defaults. Older IncrediBots 2 clients don't know the "Bomb"
+				// type tag and silently drop bombs from codes exported here.
 				const bomb = new Bomb(od.centerX, od.centerY, od.radius, has(od, "blastRadius") ? Number(od.blastRadius) : 4, true);
 				if (has(od, "strength")) bomb.strength = Number(od.strength);
 				if (has(od, "delay")) bomb.delay = Math.trunc(od.delay);
@@ -229,15 +257,14 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 			} else if (od.type === "Triangle") {
 				shape = new Triangle(od.x1, od.y1, od.x2, od.y2, od.x3, od.y3);
 			} else if (od.type === "Polygon") {
-				// Convex polygon (IB3 PolygonPart import target). AMF serializes the
+				// Polygon part. AMF serializes the
 				// public `vertices` array as [{x,y}, ...] (b2Vec2 like PrismaticJoint.axis);
 				// rebuild b2Vec2s. The common `shape.angle = od.angle` below restores rotation.
 				const raw = (od.vertices ?? []) as ArrayLike<{ x: number; y: number }>;
 				const verts: b2Vec2[] = [];
 				for (let vi = 0; vi < raw.length; vi++) verts.push(new b2Vec2(Number(raw[vi].x), Number(raw[vi].y)));
 				// Bézier point types + handle offsets (curved-polygon addition). Absent on
-				// pre-bézier codes and every IB3-import code → undefined → all-VERTEX
-				// straight polygon, byte-identical to the classic behaviour.
+				// pre-bézier codes → undefined → all-VERTEX straight polygon.
 				const bez = readBezierFields(od);
 				shape = new Polygon(verts, 0, bez.pointTypes, bez.handlesIn, bez.handlesOut);
 			} else {
@@ -248,14 +275,13 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 			}
 			shape.angle = od.angle;
 			shape.density = od.density;
-			// Jaybit material / collision-layer / trigger fields, with the exact
-			// absent-property defaults of Database.as ExtractPartsFromByteArray
-			// (:2149-2171): friction 11 / restitution 7 (== CE's fixed 0.4/0.3 after
-			// conversion), collA-D default to the legacy `collide` flag, and
-			// triggerAction defaults to TRIGGER_NONE = 6 (NOT 0 — 0 is a real action).
+			// Optional material / collision-layer / trigger fields. Defaults when
+			// absent: friction 11 / restitution 7 (== the original fixed 0.4 / 0.3
+			// after conversion), collA-D follow the legacy `collide` flag, and
+			// triggerAction is TRIGGER_NONE = 6 (NOT 0 — 0 is a real action).
 			shape.friction = has(od, "friction") ? Number(od.friction) : DEFAULT_FRICTION;
 			shape.restitution = has(od, "restitution") ? Number(od.restitution) : DEFAULT_RESTITUTION;
-			// Superset/prototype fragility (absent on IB2/IB3 codes -> 0 = indestructible).
+			// Fragility (absent on older codes -> 0 = indestructible).
 			shape.fragility = has(od, "fragility") ? Number(od.fragility) : 0;
 			shape.collide = od.collide;
 			shape.collA = has(od, "collA") ? Boolean(od.collA) : Boolean(od.collide);
@@ -280,10 +306,9 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 			shape.onSameName_2 = has(od, "onSameName_2") ? Boolean(od.onSameName_2) : false;
 			if (has(od, "terrain")) shape.terrain = od.terrain;
 			if (has(od, "undragable")) shape.undragable = od.undragable;
-			// IB3 buoyancy participation flag (IB3 ShapePart.as:25); absent on
-			// pre-IB3-merge and Jaybit/CE codes -> default true (ShapePart.as:91).
+			// Water participation flag; absent on older codes -> true.
 			shape.buoyant = has(od, "buoyant") ? Boolean(od.buoyant) : true;
-			// IB3 fixedRotation (IB3 ShapePart.as:31); absent on old codes -> false.
+			// Fixed rotation; absent on older codes -> false.
 			shape.fixedRotation = has(od, "fixedRotation") ? Boolean(od.fixedRotation) : false;
 			readSupersetPartFields(shape, od);
 			partData.push(shape);
@@ -302,7 +327,7 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 			text.green = od.green;
 			text.blue = od.blue;
 			text.size = od.size;
-			// IB3 text rotation + visible-on-start (IB3 TextPart.as:30/:32); absent -> 0 / false.
+			// Text rotation + visible-on-start; absent -> 0 / false.
 			text.angle = has(od, "angle") ? Number(od.angle) : 0;
 			text.visibleOnStart = has(od, "visibleOnStart") ? Boolean(od.visibleOnStart) : false;
 			text.triggerList = has(od, "triggerList") ? od.triggerList : "";
@@ -315,7 +340,7 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 				t.angle = od.angle;
 				t.thrustKey = od.thrustKey;
 				t.autoOn = od.autoOn;
-				// IB3 Thrusters.enableKey (IB3 Thrusters.as:24); absent -> true.
+				// Thruster key enable; absent -> true.
 				t.enableKey = has(od, "enableKey") ? Boolean(od.enableKey) : true;
 				t.triggerList = has(od, "triggerList") ? od.triggerList : "";
 				readSupersetPartFields(t, od);
@@ -355,7 +380,7 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 					rj.isStiff = od.isStiff;
 					rj.autoCW = od.autoCW;
 					rj.autoCCW = od.autoCCW;
-					// IB3 per-direction key enable (RotatingJoint.as:37-39); absent -> true.
+					// Per-direction key enable; absent -> true.
 					rj.enableKeyCW = has(od, "enableKeyCW") ? Boolean(od.enableKeyCW) : true;
 					rj.enableKeyCCW = has(od, "enableKeyCCW") ? Boolean(od.enableKeyCCW) : true;
 					joint = rj;
@@ -378,14 +403,14 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 					pj.pistonSpeed = od.pistonSpeed;
 					pj.isStiff = od.isStiff;
 					pj.autoOscillate = od.autoOscillate;
-					// IB3 independent auto directions (SlidingJoint.as:53-55). Absent on
-					// pre-IB3-merge codes -> derive from the legacy both-directions flag so
-					// old oscillating pistons keep oscillating.
+					// Independent auto directions. Absent on older codes -> derive from
+					// the legacy both-directions flag so old oscillating pistons keep
+					// oscillating.
 					pj.autoExpand = has(od, "autoExpand") ? Boolean(od.autoExpand) : Boolean(od.autoOscillate);
 					pj.autoRetract = has(od, "autoRetract") ? Boolean(od.autoRetract) : Boolean(od.autoOscillate);
-					// IB3 begin-expanded (:57); absent -> false.
+					// Begin expanded; absent -> false.
 					pj.beginExpanded = has(od, "beginExpanded") ? Boolean(od.beginExpanded) : false;
-					// IB3 per-direction key enable (:89-91); absent -> true.
+					// Per-direction key enable; absent -> true.
 					pj.enableKeyExpand = has(od, "enableKeyExpand") ? Boolean(od.enableKeyExpand) : true;
 					pj.enableKeyRetract = has(od, "enableKeyRetract") ? Boolean(od.enableKeyRetract) : true;
 					pj.initLength = od.initLength;
@@ -395,20 +420,18 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 					pj.opacity = od.opacity;
 					pj.outline = od.outline;
 					pj.collide = od.collide;
-					// Jaybit PrismaticJoint collision layers (Database.as:2274-2279),
-					// same collide-derived defaults as ShapePart.
+					// Piston collision layers, same collide-derived defaults as ShapePart.
 					pj.collA = has(od, "collA") ? Boolean(od.collA) : Boolean(od.collide);
 					pj.collB = has(od, "collB") ? Boolean(od.collB) : Boolean(od.collide);
 					pj.collC = has(od, "collC") ? Boolean(od.collC) : Boolean(od.collide);
 					pj.collD = has(od, "collD") ? Boolean(od.collD) : Boolean(od.collide);
 					pj.subColl = has(od, "subColl") ? Boolean(od.subColl) : false;
-					// IB3 buoyancy flag (IB3 SlidingJoint.as:73, default true :151).
+					// Water participation flag; absent -> true.
 					pj.buoyant = has(od, "buoyant") ? Boolean(od.buoyant) : true;
 					if (has(od, "arrayIndex")) pj.arrayIndex = od.arrayIndex;
 					joint = pj;
 				}
-				// triggerList lives on JointPart for all three joint types (Jaybit
-				// JointPart.as; Database.as :2229/:2248/:2287).
+				// triggerList lives on JointPart for all three joint types.
 				joint.triggerList = has(od, "triggerList") ? od.triggerList : "";
 				readSupersetPartFields(joint, od);
 				partData.push(joint);
@@ -416,7 +439,7 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 		}
 	}
 
-	// Re-seat any prismatic joint at its stored array index (Database.ts:2101).
+	// Re-seat any prismatic joint at its stored array index.
 	for (let i = 0; i < partData.length; i++) {
 		if (partData[i] instanceof PrismaticJoint && (partData[i] as PrismaticJoint).arrayIndex !== -1) {
 			const piston = partData[i] as PrismaticJoint;
@@ -433,10 +456,10 @@ export function extractPartsFromByteArray(b: ByteArray): Part[] {
 }
 
 // --- Robot <-> ByteArray (parts + settings + camera) ----------------------
-// Mirrors Database.PutRobotIntoByteArray / ExtractRobotFromByteArray.
+// (Original IB2 layout: parts, settings, then three float camera fields.)
 
-function putRobotIntoByteArray(parts: Part[], settings: SandboxSettings): ByteArray {
-	const robotData = putPartsIntoByteArray(parts, new ByteArray());
+function putRobotIntoByteArray(parts: Part[], settings: SandboxSettings, cosmeticDefaults?: CosmeticDefaults): ByteArray {
+	const robotData = putPartsIntoByteArray(parts, new ByteArray(), cosmeticDefaults);
 	robotData.writeObject(settings);
 	robotData.writeFloat(Number.MAX_VALUE); // cameraX (headless has no camera export)
 	robotData.writeFloat(Number.MAX_VALUE); // cameraY
@@ -452,14 +475,13 @@ function putRobotIntoByteArray(parts: Part[], settings: SandboxSettings): ByteAr
 export const INIT_PHYS_SCALE = 30;
 
 /**
- * Apply the IB3 water fields from a raw decoded AMF settings object onto a
- * fresh SandboxSettings, hasOwnProperty-guarded like the Jaybit optional part
- * fields — absent fields (all pre-IB3-merge codes) keep the constructor
- * defaults (waterEnabled false etc., see SandboxSettings.ts / IB3
- * Control/SandboxSettings.as:37-59). The WRITE side needs no counterpart:
- * writeObject(settings) serializes all public fields automatically, and stock
- * Jaybit clients ignore unknown AMF props. Exported so challengeSerialization
- * reuses the exact same settings decode.
+ * Apply the optional settings fields (water, engine, ground style, horizontal
+ * gravity, restitution mode) from a raw decoded AMF settings object onto a fresh
+ * SandboxSettings. Absent fields (older codes) keep the constructor defaults
+ * (see SandboxSettings.ts). The WRITE side needs no counterpart:
+ * writeObject(settings) serializes all public fields automatically, and other
+ * readers ignore unknown AMF props. Exported so challengeSerialization reuses
+ * the exact same settings decode.
  */
 export function applyWaterSettings(settings: SandboxSettings, s: any): SandboxSettings {
 	if (has(s, "waterEnabled")) settings.waterEnabled = Boolean(s.waterEnabled);
@@ -474,15 +496,14 @@ export function applyWaterSettings(settings: SandboxSettings, s: any): SandboxSe
 	if (has(s, "waterHeightOscSpeed")) settings.waterHeightOscSpeed = Math.trunc(s.waterHeightOscSpeed);
 	if (has(s, "waterTiltOsc")) settings.waterTiltOsc = Number(s.waterTiltOsc);
 	if (has(s, "waterTiltOscSpeed")) settings.waterTiltOscSpeed = Number(s.waterTiltOscSpeed);
-	// Physics-engine selection (P1.5b-2b). Optional-guarded like the water fields:
-	// absent on IB2/CE/Jaybit/pre-merge codes -> keep the default 0 (classic 2.0.2).
+	// Physics-engine selection; absent on older codes -> keep the default 0.
 	if (has(s, "physicsEngine")) settings.physicsEngine = Math.trunc(s.physicsEngine);
-	// Sandbox ground style (IB2 platform vs IB3 SHORE/ISLAND). Absent on codes
-	// predating the field -> keep 0 (IB2), EXCEPT an old IB3-engine save (engine 1)
-	// almost certainly wants IB3 ground, so auto-detect that so its bot lands right.
+	// Sandbox ground style (classic platform vs shore/island). Absent on codes
+	// predating the field -> keep 0, EXCEPT an old engine-1 save almost certainly
+	// came from an IncrediBots 3 import and wants style-1 ground.
 	if (has(s, "groundStyle")) settings.groundStyle = Math.trunc(s.groundStyle);
 	else if (settings.physicsEngine === SandboxSettings.ENGINE_IB3) settings.groundStyle = SandboxSettings.GROUND_STYLE_IB3;
-	// IB3 superset physics fields; absent on old codes -> keep defaults (0 / 0).
+	// Horizontal gravity + restitution mode; absent on old codes -> defaults (0 / 0).
 	if (has(s, "gravityX")) settings.gravityX = Number(s.gravityX);
 	if (has(s, "restitutionType")) settings.restitutionType = Math.trunc(s.restitutionType);
 	return settings;
@@ -508,10 +529,9 @@ function extractRobotFromByteArray(data: ByteArray): DecodedRobot {
 		cameraX = data.readFloat();
 		cameraY = data.readFloat();
 		zoomLevel = data.readFloat();
-		// Jaybit camera-zoom fix (Database.as:3138-3155): writeFloat(MAX_VALUE)
-		// overflows float32 to +Infinity, so a "no camera" sentinel round-trips as
-		// Infinity and CE loaded it verbatim (blank screen / insane zoom). Clamp
-		// non-finite/MAX_VALUE floats to origin + default zoom on LOAD only.
+		// writeFloat(MAX_VALUE) overflows float32 to +Infinity, so the "no camera"
+		// sentinel round-trips as Infinity (taken literally it means a blank screen
+		// / absurd zoom). Map it to origin + default zoom on LOAD only.
 		if (cameraX === Number.POSITIVE_INFINITY || cameraX === Number.MAX_VALUE) cameraX = 0;
 		if (cameraY === Number.POSITIVE_INFINITY || cameraY === Number.MAX_VALUE) cameraY = 0;
 		if (zoomLevel === Number.POSITIVE_INFINITY || zoomLevel === Number.MAX_VALUE) zoomLevel = INIT_PHYS_SCALE;
@@ -538,24 +558,15 @@ function extractRobotFromByteArray(data: ByteArray): DecodedRobot {
 	};
 }
 
-// --- Public string API (matches Database.ExportRobot / ImportRobot) --------
+// --- Public string API -----------------------------------------------------
 
 /** Default sandbox settings used when exporting (the headless editor has none). */
 const DEFAULT_SETTINGS = () => new SandboxSettings(15.0, 1, 0, 0, 0);
 
 /**
  * Build the compressed robot export blob — the bytes a .ibro FILE holds and
- * the base64 payload of the text code (they are the same bytes, §3). Header
- * layout is Jaybit's ExportRobot (Database.as:2081-2107):
- *
- *   writeUTF("kezcuvwistoup")            // VERSION_PREFIX sentinel
- *   writeUTF(VERSION_STRING + " ibro")   // version + type tag
- *   writeUTF(name); writeUTF(desc)
- *   writeInt(1)                          // shared (Jaybit's caller always passes 1)
- *   writeInt(expo + 2)                   // exposure enum + 2 (see exposure.ts)
- *   writeInt(0)                          // prop (always 0)
- *   <PutRobotIntoByteArray body>
- *   compress()
+ * the base64 payload of the text code (they are the same bytes). Layout: see
+ * ROBOT CODE FORMAT at the top of this file.
  */
 async function buildRobotExportBytes(
 	parts: Part[],
@@ -563,15 +574,16 @@ async function buildRobotExportBytes(
 	name: string,
 	desc: string,
 	expo: number,
+	cosmeticDefaults?: CosmeticDefaults,
 ): Promise<ByteArray> {
-	const partData = putRobotIntoByteArray(parts, settings);
+	const partData = putRobotIntoByteArray(parts, settings, cosmeticDefaults);
 	const exportData = new ByteArray();
 	exportData.writeUTF(VERSION_PREFIX);
 	exportData.writeUTF(VERSION_STRING + TYPE_TAG_ROBOT);
 	exportData.writeUTF(name);
 	exportData.writeUTF(desc);
 	exportData.writeInt(1); // shared
-	exportData.writeInt(expo + 2); // exposure (Jaybit writes expo + 2)
+	exportData.writeInt(expo + 2); // exposure, stored offset by 2
 	exportData.writeInt(0); // prop
 	partData.position = 0;
 	exportData.writeBytes(partData);
@@ -581,9 +593,8 @@ async function buildRobotExportBytes(
 
 /**
  * Encode a parts array to the robot export string (base64 of a zlib-compressed
- * ByteArray), in the Jaybit 2.33 format (prefix + version header). Loads in
- * Jaybit and in this port; CE clients cannot read prefixed codes (by design —
- * Jaybit's own exports have the same limitation).
+ * ByteArray) with the version header. Readers that predate the header cannot
+ * load headered codes.
  */
 export async function encodeRobot(
 	parts: Part[],
@@ -591,14 +602,15 @@ export async function encodeRobot(
 	name = "",
 	desc = "",
 	expo: number = EXPO_PUBLIC_EDITABLE,
+	cosmeticDefaults?: CosmeticDefaults,
 ): Promise<string> {
-	const exportData = await buildRobotExportBytes(parts, settings, name, desc, expo);
+	const exportData = await buildRobotExportBytes(parts, settings, name, desc, expo, cosmeticDefaults);
 	return exportData.buffer.toString("base64");
 }
 
 /**
  * Encode a parts array to .ibro FILE bytes — byte-identical to the
- * base64-decode of encodeRobot's string (files carry no extra framing, §3).
+ * base64-decode of encodeRobot's string (files carry no extra framing).
  */
 export async function exportRobotFile(
 	parts: Part[],
@@ -606,8 +618,9 @@ export async function exportRobotFile(
 	name = "",
 	desc = "",
 	expo: number = EXPO_PUBLIC_EDITABLE,
+	cosmeticDefaults?: CosmeticDefaults,
 ): Promise<Uint8Array> {
-	const exportData = await buildRobotExportBytes(parts, settings, name, desc, expo);
+	const exportData = await buildRobotExportBytes(parts, settings, name, desc, expo, cosmeticDefaults);
 	return new Uint8Array(exportData.buffer);
 }
 
@@ -617,7 +630,7 @@ export async function exportRobotFile(
  * (ControllerMainMenu.ts:449-453): construct a ByteArray from the compressed
  * asset bytes, uncompress, then ExtractRobotFromByteArray DIRECTLY — with NO
  * name/desc/shared/allowEdits/prop header skip (unlike ImportRobot / the export
- * string). `blob` is the raw asset bytes (fetch().arrayBuffer() in the browser,
+ * string). `blob` is the raw asset bytes (fetch.arrayBuffer in the browser,
  * readFileSync in tests). Node-clean (no pixi).
  */
 export async function decodeRobotBlob(blob: ArrayBuffer | Uint8Array): Promise<DecodedRobot> {
@@ -629,15 +642,14 @@ export async function decodeRobotBlob(blob: ArrayBuffer | Uint8Array): Promise<D
 
 /**
  * Read a robot/challenge/replay-trailer export header from an uncompressed
- * ByteArray positioned at its start: the sentinel dance of Jaybit's ImportRobot
- * (Database.as:3159-3188). The first UTF is either the VERSION_PREFIX (Jaybit
- * format — two extra UTFs precede the name) or the user-typed name (legacy CE
- * format). Leaves `b` positioned after the name.
+ * ByteArray positioned at its start. The first UTF is either VERSION_PREFIX
+ * (then the version string, then the name) or, on headerless codes, the name
+ * itself. Leaves `b` positioned after the name.
  */
 export function readVersionedNameHeader(b: ByteArray): { name: string; version: string | null } {
 	const first = b.readUTF();
 	if (first === VERSION_PREFIX) {
-		const version = b.readUTF(); // e.g. "2.33.0.1 ibro"
+		const version = b.readUTF(); // e.g. "2.34.0.0 ibro"
 		const name = b.readUTF();
 		return { name, version };
 	}
@@ -645,10 +657,9 @@ export function readVersionedNameHeader(b: ByteArray): { name: string; version: 
 }
 
 /**
- * Decode a robot export string back into parts + settings + header metadata.
- * Mirrors Jaybit's Database.ImportRobot: base64-decode, zlib-uncompress, the
- * prefix sentinel dance (tolerates BOTH legacy CE codes and Jaybit-prefixed
- * codes), the shared/exposure/prop ints, then extract the robot.
+ * Decode a robot export string back into parts + settings + header metadata:
+ * base64-decode, zlib-uncompress, the optional version header, the
+ * shared/exposure/prop ints, then the robot body.
  */
 export async function decodeRobot(robotStr: string): Promise<DecodedRobot> {
 	const decoder = new Base64Decoder();
@@ -656,11 +667,11 @@ export async function decodeRobot(robotStr: string): Promise<DecodedRobot> {
 	const b = decoder.toByteArray();
 	await b.uncompress();
 	b.position = 0;
-	// Route to the IB3 importer or the native/Jaybit/CE header dance (PLAN.md P5).
+	// Route to the IncrediBots 3 importer or our own format.
 	return decodeMaybeIB3(b);
 }
 
-/** Adapt an IB3 decode into the DecodedRobot contract (attaches provenance + warnings). */
+/** Adapt an IncrediBots 3 decode into the DecodedRobot contract (attaches header + warnings). */
 function fromIB3(b: ByteArray): DecodedRobot {
 	const res = decodeIB3FromByteArray(b);
 	return { ...res.robot, ib3: res.ib3, warnings: res.warnings };
@@ -668,11 +679,10 @@ function fromIB3(b: ByteArray): DecodedRobot {
 
 /**
  * Shared decodeRobot/decodeRobotFile routing. looksLikeIB3 is a HEURISTIC (an
- * IB3 code has no sentinel — it just starts with a version-string UTF), so a
- * legacy CE code whose robot NAME starts with a version-like string ("2.0.1
- * Mech") can match it too. When the IB3 decode throws on such a code, retry the
- * native/CE path instead of failing the load; if BOTH decoders fail, surface
- * the original IB3 error (detection said IB3, so that's the likelier truth).
+ * IncrediBots 3 save has no sentinel — it just starts with a version-string
+ * UTF), so a headerless code whose robot NAME starts with a version-like string
+ * ("2.0.1 Mech") can match it too. When that decode throws, retry our own
+ * format; if BOTH fail, surface the IncrediBots 3 error.
  */
 async function decodeMaybeIB3(b: ByteArray): Promise<DecodedRobot> {
 	if (looksLikeIB3(b)) {
@@ -702,10 +712,9 @@ async function decodeRobotFromHeaderedBytes(b: ByteArray): Promise<DecodedRobot>
 }
 
 /**
- * Decode a user .ibro FILE (or a text code pasted into a file). Mirrors
- * ControllerGame.loadRobotBrowseComplete (:1008-1029): bytes starting with
- * "eN" are a base64 text code (zlib output base64-encodes to "eN…"); anything
- * else is the raw compressed blob (uncompress + header dance). Unlike
+ * Decode a user .ibro FILE (or a text code pasted into a file): bytes starting
+ * with "eN" are a base64 text code (zlib output base64-encodes to "eN…");
+ * anything else is the raw compressed blob. Unlike
  * decodeRobotBlob (headerless built-in robot.dat), a user file DOES carry the
  * name/desc/exposure header.
  */

@@ -1,190 +1,333 @@
 <script setup lang="ts">
-// On-screen key controls — the key mobile feature.
+// On-screen robot controls for phones, shown while the simulation runs.
 //
-// Robots in IncrediBots are driven by keyboard keys that individual parts bind
-// (a rotating joint spins on its motorCW/CCW keys, thrusters fire on their
-// thrustKey, etc.). Touch users have no keyboard, so this pad scans the CURRENT
-// robot's parts for the keys they actually bind and surfaces one finger-sized
-// button per unique key. Pressing a button dispatches the exact same
-// `keyInput` command the physical keyboard path uses
-// (Command.ts: { type: "keyInput"; key; up }), so no core changes are needed.
+// Parts listen to keyboard keys (see padControls.ts). Here the four arrow keys,
+// which every part uses by default, become a D-pad under the left thumb, and any
+// other key becomes an action button under the right thumb. Each control says
+// what it does on this robot ("Spin ⟳", "Thrust", "Fire"), not which key it is.
+// Several controls can be held at once (one finger each), and sliding a finger
+// across the D-pad changes direction, diagonals included.
 //
-// Visible ONLY on mobile AND while the sim is running (game.sim.phase ===
-// "running") — during editing there is nothing to drive. Positioned as a
-// bottom gamepad cluster overlaying the canvas, semi-transparent so it stays
-// out of the way.
-import { computed } from "vue";
+// Pressing sends the same `keyInput` command as a physical keyboard.
+import { computed, onBeforeUnmount, reactive } from "vue";
 import { useGameStore } from "../gameStore";
+import { buildPadLayout, dpadKeysAt, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP } from "../padControls";
 import { keyCodeToLabel } from "../keyLabels";
-import IbButton from "./IbButton.vue";
 
 const game = useGameStore();
+const layout = computed(() => buildPadLayout(game.parts));
+const hasDpad = computed(() => Object.keys(layout.value.dpad).length > 0);
 
-// A control = one unique keyCode plus a short human hint of what it does. We
-// dedupe by keyCode across all parts (two joints sharing ArrowLeft -> one
-// button) and keep the first action hint we see for that key.
-interface Control {
-	key: number;
-	label: string; // e.g. "◀"
-	hint: string; // e.g. "motor"
+/** Keys currently held, by the pointer holding them (refcounted across fingers). */
+const held = reactive(new Map<number, number>());
+const byPointer = new Map<number, number[]>();
+
+function setPointerKeys(pointerId: number, keys: number[]): void {
+	const before = byPointer.get(pointerId) ?? [];
+	for (const k of keys) if (!before.includes(k)) down(k);
+	for (const k of before) if (!keys.includes(k)) up(k);
+	if (keys.length) byPointer.set(pointerId, keys);
+	else byPointer.delete(pointerId);
 }
 
-// Structural view of the subclass fields we read off live Part instances. The
-// exported base `Part` type doesn't declare subclass fields, so we read them
-// through this loose shape (field names verified against src/Parts/*).
-interface PartKeys {
-	type?: string;
-	enableMotor?: boolean;
-	motorCWKey?: number;
-	motorCCWKey?: number;
-	autoCW?: boolean;
-	autoCCW?: boolean;
-	enablePiston?: boolean;
-	pistonUpKey?: number;
-	pistonDownKey?: number;
-	autoOscillate?: boolean;
-	thrustKey?: number;
-	fireKey?: number;
-	displayKey?: number;
-}
-
-const controls = computed<Control[]>(() => {
-	const seen = new Map<number, Control>();
-	const add = (key: number | undefined, hint: string): void => {
-		if (key == null || seen.has(key)) return;
-		seen.set(key, { key, label: keyCodeToLabel(key), hint });
-	};
-
-	for (const raw of game.parts) {
-		const p = raw as unknown as PartKeys;
-		switch (p.type) {
-			case "RevoluteJoint":
-				// Only a motor-enabled joint reacts to its keys (KeyInput sets the
-				// down flags but Update only uses them when enableMotor). Auto-spin
-				// joints don't need a manual key, so skip a direction that is auto.
-				if (p.enableMotor) {
-					if (!p.autoCW) add(p.motorCWKey, "spin ▶");
-					if (!p.autoCCW) add(p.motorCCWKey, "spin ◀");
-				}
-				break;
-			case "PrismaticJoint":
-				if (p.enablePiston && !p.autoOscillate) {
-					add(p.pistonUpKey, "extend");
-					add(p.pistonDownKey, "retract");
-				}
-				break;
-			case "Thrusters":
-				// Thrusters have no enable flag — they always respond to thrustKey
-				// (Thrusters.KeyInput). autoOn thrusters still let the key toggle.
-				add(p.thrustKey, "thrust");
-				break;
-			case "Cannon":
-				add(p.fireKey, "fire");
-				break;
-			case "TextPart":
-				add(p.displayKey, "text");
-				break;
+function down(key: number): void {
+	const n = held.get(key) ?? 0;
+	held.set(key, n + 1);
+	if (n === 0) {
+		game.dispatch({ type: "keyInput", key, up: false });
+		try {
+			navigator.vibrate?.(8);
+		} catch {
+			/* not supported */
 		}
 	}
+}
 
-	// Stable order: arrows first (37-40), then the rest by keyCode, so the pad
-	// layout doesn't jump around between renders.
-	return [...seen.values()].sort((a, b) => {
-		const arrowA = a.key >= 37 && a.key <= 40 ? 0 : 1;
-		const arrowB = b.key >= 37 && b.key <= 40 ? 0 : 1;
-		return arrowA - arrowB || a.key - b.key;
-	});
+function up(key: number): void {
+	const n = held.get(key) ?? 0;
+	if (n <= 1) {
+		held.delete(key);
+		if (n === 1) game.dispatch({ type: "keyInput", key, up: true });
+	} else held.set(key, n - 1);
+}
+
+const isHeld = (key: number) => (held.get(key) ?? 0) > 0;
+
+// --- D-pad ---------------------------------------------------------------------
+
+function dpadKeys(ev: PointerEvent): number[] {
+	const el = ev.currentTarget as HTMLElement;
+	const r = el.getBoundingClientRect();
+	return dpadKeysAt(ev.clientX - (r.left + r.width / 2), ev.clientY - (r.top + r.height / 2), r.width / 2);
+}
+
+function onDpadDown(ev: PointerEvent): void {
+	ev.preventDefault();
+	(ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+	setPointerKeys(ev.pointerId, dpadKeys(ev));
+}
+
+function onDpadMove(ev: PointerEvent): void {
+	if (!byPointer.has(ev.pointerId) && ev.buttons === 0) return;
+	setPointerKeys(ev.pointerId, dpadKeys(ev));
+}
+
+// --- buttons --------------------------------------------------------------------
+
+function onButtonDown(key: number, ev: PointerEvent): void {
+	ev.preventDefault();
+	(ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+	setPointerKeys(ev.pointerId, [key]);
+}
+
+function release(ev: PointerEvent): void {
+	setPointerKeys(ev.pointerId, []);
+}
+
+// Never leave a key stuck down when the pad goes away (Stop, leaving the editor).
+onBeforeUnmount(() => {
+	for (const id of [...byPointer.keys()]) setPointerKeys(id, []);
 });
 
-// Press / release dispatch the same keyInput command as the keyboard path.
-// pointerdown = down, pointerup/leave/cancel = up (so a finger sliding off the
-// button still releases the key). preventDefault on pointerdown stops the
-// synthetic mouse/scroll/selection the browser would otherwise fire.
-function press(control: Control, ev: PointerEvent): void {
-	ev.preventDefault();
-	game.dispatch({ type: "keyInput", key: control.key, up: false });
-}
-
-function release(control: Control): void {
-	game.dispatch({ type: "keyInput", key: control.key, up: true });
-}
+const ARMS = [
+	{ dir: "up", key: KEY_UP, glyph: "▲" },
+	{ dir: "left", key: KEY_LEFT, glyph: "◀" },
+	{ dir: "right", key: KEY_RIGHT, glyph: "▶" },
+	{ dir: "down", key: KEY_DOWN, glyph: "▼" },
+] as const;
 </script>
 
 <template>
-	<div v-if="controls.length" class="mobile-control-pad" aria-label="Robot controls">
-		<div v-for="c in controls" :key="c.key" class="pad-item">
-			<!-- Reuse the standard IbButton pill so the pad matches every other
-			     button. pointerdown/up drive keyInput (press-and-hold); the key glyph
-			     is the button label so the player sees WHICH keyboard key it maps to. -->
-			<IbButton
-				family="blue"
-				class="pad-btn"
-				:title="`${c.label} — ${c.hint}`"
-				:aria-label="`${c.hint} (key ${c.label})`"
-				@pointerdown="press(c, $event)"
-				@pointerup="release(c)"
-				@pointerleave="release(c)"
-				@pointercancel="release(c)"
+	<div v-if="hasDpad || layout.buttons.length" class="mobile-controls" aria-label="Robot controls">
+		<div
+			v-if="hasDpad"
+			class="dpad"
+			role="group"
+			aria-label="Direction pad"
+			@pointerdown="onDpadDown"
+			@pointermove="onDpadMove"
+			@pointerup="release"
+			@pointercancel="release"
+			@lostpointercapture="release"
+			@contextmenu.prevent
+		>
+			<div
+				v-for="arm in ARMS"
+				:key="arm.dir"
+				class="arm"
+				:class="[arm.dir, { used: !!layout.dpad[arm.dir], on: isHeld(arm.key) }]"
+				:aria-label="layout.dpad[arm.dir]?.action"
+			>
+				<span class="glyph">{{ arm.glyph }}</span>
+			</div>
+			<div class="hub" />
+			<span v-for="arm in ARMS" v-show="layout.dpad[arm.dir]" :key="`c-${arm.dir}`" class="caption" :class="arm.dir">
+				{{ layout.dpad[arm.dir]?.action }}
+			</span>
+		</div>
+
+		<div v-if="layout.buttons.length" class="buttons">
+			<button
+				v-for="b in layout.buttons"
+				:key="b.key"
+				type="button"
+				class="action"
+				:class="{ on: isHeld(b.key) }"
+				:aria-label="b.action"
+				@pointerdown="onButtonDown(b.key, $event)"
+				@pointerup="release"
+				@pointercancel="release"
+				@lostpointercapture="release"
 				@contextmenu.prevent
 			>
-				{{ c.label }}
-			</IbButton>
-			<span class="pad-hint">{{ c.hint }}</span>
+				<span class="action-name">{{ b.action }}</span>
+				<span class="action-key">{{ keyCodeToLabel(b.key) }}</span>
+			</button>
 		</div>
 	</div>
 </template>
 
 <style scoped>
-/* Gamepad cluster in the bottom-right, overlaying the canvas. Raised off the
-   bottom edge so it clears the mobile browser chrome (it was previously flush to
-   the bottom and got cut off). Semi-transparent gaps so the play area stays
-   visible; the buttons themselves capture their own touches. */
-.mobile-control-pad {
+.mobile-controls {
 	position: absolute;
-	right: 12px;
-	bottom: 72px;
+	left: 0;
+	right: 0;
+	bottom: calc(64px + env(safe-area-inset-bottom, 0px));
 	z-index: 25;
 	display: flex;
-	flex-wrap: wrap-reverse;
-	flex-direction: row-reverse;
+	justify-content: space-between;
 	align-items: flex-end;
-	gap: 10px;
-	max-width: 62vw;
-	justify-content: flex-start;
+	padding: 0 calc(14px + env(safe-area-inset-left, 0px)) 0 calc(14px + env(safe-area-inset-right, 0px));
 	pointer-events: none;
-}
-
-/* One control = the standard IbButton pill (matching every other button) + a
-   small action caption underneath. */
-.pad-item {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 2px;
-	pointer-events: auto;
 	-webkit-user-select: none;
 	user-select: none;
 }
 
-/* Size the IbButton to a finger-sized square and show the key glyph large; the
-   pill's own texture/colour supplies the styling (consistent with the toolbar). */
-.pad-btn {
-	min-width: 54px;
-	min-height: 54px;
-	font-size: 22px;
-	font-weight: bold;
+/* --- D-pad: a cross with a hub; the whole square takes the touch. --- */
+.dpad {
+	position: relative;
+	width: 156px;
+	height: 156px;
+	margin-bottom: 18px;
+	pointer-events: auto;
 	touch-action: none;
 	-webkit-tap-highlight-color: transparent;
 }
 
-/* Action caption ("thrust", "spin →", ...) — a legible chip under each key. */
-.pad-hint {
-	font-size: 10px;
+.arm {
+	position: absolute;
+	width: 52px;
+	height: 52px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	background: linear-gradient(180deg, #6f8fe0, #3f5fb8);
+	border: 2px solid var(--bs-ink);
+	color: #fff;
+	opacity: 0.35;
+	font-size: 18px;
+	text-shadow: 0 1px 0 rgba(20, 10, 40, 0.45);
+}
+
+.arm.used {
+	opacity: 0.88;
+}
+
+.arm.on {
+	opacity: 1;
+	background: linear-gradient(180deg, #f5a43a, #d77e1c);
+	transform: scale(0.96);
+}
+
+.arm.up {
+	left: 52px;
+	top: 0;
+	border-radius: 12px 12px 4px 4px;
+}
+.arm.down {
+	left: 52px;
+	bottom: 0;
+	border-radius: 4px 4px 12px 12px;
+}
+.arm.left {
+	left: 0;
+	top: 52px;
+	border-radius: 12px 4px 4px 12px;
+}
+.arm.right {
+	right: 0;
+	top: 52px;
+	border-radius: 4px 12px 12px 4px;
+}
+
+.hub {
+	position: absolute;
+	left: 52px;
+	top: 52px;
+	width: 52px;
+	height: 52px;
+	background: #3f5fb8;
+	opacity: 0.8;
+	border-top: 2px solid var(--bs-ink);
+	border-bottom: 2px solid var(--bs-ink);
+	box-sizing: border-box;
+}
+
+/* Captions sit just outside each used arm. */
+.caption {
+	position: absolute;
+	font-size: 10.5px;
+	font-weight: 700;
 	line-height: 1;
 	color: #fdf9ea;
-	background: rgba(36, 41, 48, 0.72);
-	padding: 2px 5px;
+	background: rgba(36, 41, 48, 0.75);
+	padding: 3px 6px;
 	border-radius: 6px;
 	white-space: nowrap;
+	pointer-events: none;
+}
+.caption.up {
+	left: 50%;
+	bottom: calc(100% + 4px);
+	transform: translateX(-50%);
+}
+.caption.down {
+	left: 50%;
+	top: calc(100% + 4px);
+	transform: translateX(-50%);
+}
+.caption.left {
+	right: calc(100% - 52px);
+	top: -16px;
+}
+.caption.right {
+	left: calc(100% - 52px);
+	top: -16px;
+}
+
+/* --- Action buttons: round, labelled by what they do. --- */
+.buttons {
+	display: flex;
+	flex-wrap: wrap-reverse;
+	flex-direction: row-reverse;
+	justify-content: flex-start;
+	align-items: flex-end;
+	gap: 10px;
+	max-width: 52vw;
+	margin-bottom: 18px;
+}
+
+.action {
+	position: relative;
+	width: 72px;
+	height: 72px;
+	border-radius: 50%;
+	border: 2px solid var(--bs-ink);
+	background: linear-gradient(180deg, #8a76d6, #5440a0);
+	box-shadow: 0 3px 0 #33256e;
+	color: #fff;
+	font-family: var(--bs-font);
+	font-weight: 800;
+	pointer-events: auto;
+	touch-action: none;
+	-webkit-tap-highlight-color: transparent;
+	opacity: 0.9;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 6px;
+}
+
+.action.on {
+	opacity: 1;
+	background: linear-gradient(180deg, #f5a43a, #d77e1c);
+	box-shadow: 0 1px 0 #8a4e0e;
+	transform: translateY(2px);
+}
+
+.action-name {
+	font-size: 11.5px;
+	line-height: 1.1;
+	text-align: center;
+	text-shadow: 0 1px 0 rgba(20, 10, 40, 0.45);
+}
+
+/* The keyboard key, small, for players who also use a keyboard. */
+.action-key {
+	position: absolute;
+	top: -6px;
+	right: -6px;
+	min-width: 20px;
+	height: 20px;
+	padding: 0 4px;
+	box-sizing: border-box;
+	border-radius: 10px;
+	border: 2px solid var(--bs-ink);
+	background: var(--bs-panel-top);
+	color: var(--bs-ink);
+	font-size: 10px;
+	line-height: 16px;
+	text-align: center;
 }
 </style>

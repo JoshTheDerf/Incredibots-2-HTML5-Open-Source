@@ -7,7 +7,7 @@
 // (game.challenge.restrictions), and on "Okay!" we dispatch setAllowedParts /
 // setBuildPermissions / setPartLimits (see src/core/challenge.ts). The editor's
 // checkboxes are phrased as "Exclude X" (disallow), so we un-invert them to the
-// "allowed" flags the Challenge stores (RestrictionsWindow.ts:137 vs :348).
+// "allowed" flags the Challenge stores (RestrictionsWindow.ts:137 vs).
 import { onMounted, ref, watch } from "vue";
 import { useGameStore } from "../../gameStore";
 import IbButton from "../IbButton.vue";
@@ -43,12 +43,12 @@ const excludeFlags = [
 	excludeCannons,
 ];
 
-// If any "exclude" box is unchecked, construction must be allowed (mirrors boxChanged()).
+// If any "exclude" box is unchecked, construction must be allowed (mirrors boxChanged).
 function onExcludeChanged(value: boolean): void {
 	if (!value) allowUserConstruction.value = true;
 }
 
-// If "Allow User Construction" is toggled, cascade to all exclude boxes (mirrors allowBuildingBoxChanged()).
+// If "Allow User Construction" is toggled, cascade to all exclude boxes (mirrors allowBuildingBoxChanged).
 watch(allowUserConstruction, (allowed) => {
 	for (const flag of excludeFlags) flag.value = !allowed;
 });
@@ -65,7 +65,7 @@ const minDensityNoLimit = ref(false);
 const minDensity = ref("15");
 const maxDensityNoLimit = ref(false);
 const maxDensity = ref("15");
-// Jaybit material limits (physics-features spec §1). Default unlimited: the
+// material limits (physics-features spec §1). Default unlimited: the
 // "No Limit" checkbox starts checked and the field seeds at each property's
 // UI default (friction 11, restitution 7).
 const minFrictionNoLimit = ref(true);
@@ -146,7 +146,7 @@ function seedFromChallenge(): void {
 onMounted(seedFromChallenge);
 
 // Inline validation message (min > max density guard). Faithful to
-// RestrictionsWindow.backButtonPressed (:430-437) which pops ShowDialog2 with
+// RestrictionsWindow.backButtonPressed which pops ShowDialog2 with
 // this exact string and blocks the apply.
 const errorMsg = ref("");
 
@@ -158,7 +158,7 @@ function close(): void {
  * Apply all restriction state (setAllowedParts / setBuildPermissions /
  * setPartLimits) and return whether the apply succeeded. Both "Okay!" and
  * "Back" run this — mirrors RestrictionsWindow.backButtonPressed being the
- * shared writer that okButtonPressed calls first (:341/347). Returns false
+ * shared writer that okButtonPressed calls first. Returns false
  * (blocking) when minDensity > maxDensity, matching the legacy guard.
  */
 function applyRestrictions(): boolean {

@@ -27,17 +27,16 @@ export class PrismaticJoint extends JointPart {
   public pistonSpeed: number;
   public isStiff: boolean;
   public autoOscillate: boolean;
-  // IB3 SlidingJoint independent auto directions (IB3 SlidingJoint.as:53-55,
-  // both default false :141-142). autoOscillate stays the "both" shortcut; the
+  // Independent auto directions (both default false). autoOscillate stays the "both" shortcut; the
   // runtime treats (autoExpand && autoRetract) OR autoOscillate as oscillation
-  // and a single flag as continuous one-directional drive (Update :346-391).
+  // and a single flag as continuous one-directional drive.
   public autoExpand: boolean = false;
   public autoRetract: boolean = false;
-  // IB3 SlidingJoint.beginExpanded (:57): piston starts fully expanded (its
+  // beginExpanded: piston starts fully expanded (its
   // travel runs from expanded toward retracted). Init flips the b2 limits.
   public beginExpanded: boolean = false;
-  // IB3 per-direction key enable (SlidingJoint.as:89-91, both default true
-  // :145-146): keyExpand==pistonUpKey, keyRetract==pistonDownKey.
+  // Per-direction key enable (both default true): expand == pistonUpKey,
+  // retract == pistonDownKey.
   public enableKeyExpand: boolean = true;
   public enableKeyRetract: boolean = true;
   public red: number;
@@ -46,19 +45,17 @@ export class PrismaticJoint extends JointPart {
   public opacity: number;
   public outline: boolean;
   public collide: boolean = true;
-  // Collision layers A-D + self-collision, persisted (Jaybit
-  // PrismaticJoint.as:51-63). The layers drive the shaft segments' filter
+  // Collision layers A-D + self-collision, persisted. The layers drive the shaft segments' filter
   // bits; `subColl` is DEAD for physics — Init unconditionally overwrites the
-  // segments' groupIndex with part1/part2's (PrismaticJoint.as:247-254) — but
+  // segments' groupIndex with part1/part2's — but
   // is kept for serialization compatibility.
   public collA: boolean = true;
   public collB: boolean = true;
   public collC: boolean = true;
   public collD: boolean = true;
   public subColl: boolean = false;
-  // IB3 water: whether the piston's shaft participates in buoyancy (IB3
-  // SlidingJoint.as:73, default true :151). Persisted as an optional AMF
-  // field; the buoyancy runtime lands in the water wave (P3).
+  // Water: whether the piston's shaft participates in buoyancy (default
+  // true). Persisted as an optional AMF field.
   public buoyant: boolean = true;
   /** Runtime-only (NOT persisted): set by TRIGGER_DESTROY in the triggers wave. */
   public isDestroyed: boolean = false;
@@ -71,7 +68,7 @@ export class PrismaticJoint extends JointPart {
   private isKeyDown2: boolean = false;
   private wasKeyDown1: boolean = false;
   private wasKeyDown2: boolean = false;
-  // Runtime trigger-driven piston flags (Jaybit PrismaticJoint.as:35/:55; NOT
+  // Runtime trigger-driven piston flags (NOT
   // persisted). Recomputed by DetermineTriggered from the touch counters.
   private triggerMotorExpand: boolean = false;
   private triggerMotorContract: boolean = false;
@@ -152,7 +149,7 @@ export class PrismaticJoint extends JointPart {
     this.collC = other.collC;
     this.collD = other.collD;
     this.subColl = other.subColl;
-    // IB3 copies buoyant in ApplyProperties/CopyProperties (SlidingJoint.as:765/:795).
+    // Copy buoyant in ApplyProperties/CopyProperties.
     this.buoyant = other.buoyant;
     this.triggerList = other.triggerList;
   }
@@ -192,18 +189,16 @@ export class PrismaticJoint extends JointPart {
     j.collC = this.collC;
     j.collD = this.collD;
     j.subColl = this.subColl;
-    j.buoyant = this.buoyant; // IB3 SlidingJoint.as:765
+    j.buoyant = this.buoyant;
     j.triggerList = this.triggerList;
     return j;
   }
 
   /**
    * Stamp this joint with the structure's collision group (called from
-   * ShapePart.SetCollisionGroup's flood-fill; NEW in Jaybit,
-   * PrismaticJoint.as:601-615). Same subColl-or-assign logic as ShapePart but
-   * WITHOUT propagation. NOTE: dead code for physics — Init overwrites the
-   * shaft segments' groupIndex with part1/part2's shape groupIndex — ported
-   * faithfully anyway.
+   * ShapePart.SetCollisionGroup's flood-fill). Same subColl-or-assign logic as
+   * ShapePart but WITHOUT propagation. The shaft segments take part1's
+   * groupIndex at Init, so this group is currently informational only.
    */
   public SetCollisionGroup(grp: number): void {
     if (!this.checkedCollisionGroup) {
@@ -213,15 +208,14 @@ export class PrismaticJoint extends JointPart {
     }
   }
 
-  /** Plain accessor for the runtime destroyed flag (PrismaticJoint.as:677-680). */
+  /** Plain accessor for the runtime destroyed flag. */
   public GetDestroyedStatus(): boolean {
     return this.isDestroyed;
   }
 
   /**
    * TRIGGER_DESTROY (add only) destroys the b2 joint and sets isDestroyed;
-   * EXPAND/CONTRACT count touches then recompute the piston flags (Jaybit
-   * PrismaticJoint.as:442-477).
+   * EXPAND/CONTRACT count touches then recompute the piston flags.
    */
   public DoTriggerAction(action: number, world: b2World | null = null, isAdd: boolean = true): boolean {
     if (action == TRIGGER_NONE) return false;
@@ -241,8 +235,7 @@ export class PrismaticJoint extends JointPart {
   }
 
   public DestroyJointPart(world: b2World): boolean {
-    // Sets the runtime destroyed flag before destroying the b2 joint (Jaybit
-    // PrismaticJoint.as:530-537).
+    // Sets the runtime destroyed flag before destroying the b2 joint
     if (!this.isDestroyed) {
       this.isDestroyed = true;
     }
@@ -250,7 +243,7 @@ export class PrismaticJoint extends JointPart {
   }
 
   /**
-   * Recompute the trigger piston flags (Jaybit PrismaticJoint.as:539-553).
+   * Recompute the trigger piston flags.
    * Same FAITHFUL latch quirk as RevoluteJoint.DetermineTriggered: only
    * equality clears both flags.
    */
@@ -301,7 +294,7 @@ export class PrismaticJoint extends JointPart {
   public Init(world: b2World, body: b2Body | null = null): void {
     if (this.isInitted || !this.part1.isInitted || !this.part2.isInitted) return;
     super.Init(world);
-    // Per-play trigger runtime reset (Jaybit PrismaticJoint.as Init :212-216).
+    // Per-play trigger runtime reset.
     this.triggerTouches = 0;
     this.triggerTouches_2 = 0;
     this.triggerMotorExpand = false;
@@ -313,10 +306,10 @@ export class PrismaticJoint extends JointPart {
 
     this.m_shapes = new Array();
     if (this.part1.GetBody() != this.part2.GetBody()) {
-      // Jaybit removes CE's part1/part2 categoryBits overwrites — the part
+      // removes CE's part1/part2 categoryBits overwrites — the part
       // shapes keep their own layer bits. The per-piston power-of-two id
       // survives only as userData.isPiston on the shaft segments
-      // (PrismaticJoint.as:247-254 vs CE :206-220).
+      //.
       var collisionGroup:number = getCollisionGroup();
 
       var x1:number = this.anchorX - this.axis.x * this.initLength / 2;
@@ -332,15 +325,12 @@ export class PrismaticJoint extends JointPart {
       sd.vertexCount = 4;
       // Shaft segments carry the JOINT's own collA-D layer bits; the segment
       // mask changes from CE's `0xFFFF ^ pistonId` to `0xFFFF & layerBits`
-      // (PrismaticJoint.as:247-254).
+      //.
       var bits:number = ShapePart.CollisionBits(this.collA, this.collB, this.collC, this.collD);
       sd.filter.categoryBits = bits;
       sd.filter.maskBits = 0xFFFF & bits;
-      // Faithful dead store (PrismaticJoint.as:249-252): the conditional
-      // m_collisionGroup assignment is immediately overwritten below with
-      // part1's shape groupIndex, so the joint's own subColl never reaches
-      // the physics — ported as shipped.
-      if (this.m_collisionGroup != COLLISION_GROUP_UNSET) sd.filter.groupIndex = this.m_collisionGroup;
+      // Shaft segments share part1's group, so they follow the attached
+      // structure's self-collision setting.
       sd.filter.groupIndex = this.part1.GetShape()!.m_filter.groupIndex;
       sd.userData = new Object();
       sd.userData.red = this.red;
@@ -348,8 +338,7 @@ export class PrismaticJoint extends JointPart {
       sd.userData.blue = this.blue;
       sd.userData.outline = this.outline;
       sd.userData.collide = this.collide;
-      // Per-shape water opt-out for the piston shaft segments (IB3
-      // SlidingJoint.buoyant -> fixture userData isBuoyant).
+      // Per-shape water opt-out for the piston shaft segments.
       sd.userData.isBuoyant = this.buoyant;
       sd.userData.editable = this.isEditable;
       sd.userData.isPiston = collisionGroup;
@@ -482,10 +471,9 @@ export class PrismaticJoint extends JointPart {
       jd.maxMotorForce = this.pistonStrength * 30;
 
       jd.enableLimit = true;
-      // IB3 begin-expanded: the piston rests at full extension, so its travel
+      // begin-expanded: the piston rests at full extension, so its travel
       // runs from expanded (translation 0, the built length) toward retracted
-      // (negative) instead of the default retracted->expanded (IB3
-      // SlidingJoint.InitJoint :307-308 flips lower/upperTranslation).
+      // (negative) instead of the default retracted->expanded.
       if (this.beginExpanded) {
         jd.lowerTranslation = -(this.initLength - 0.2);
         jd.upperTranslation = 0;
@@ -551,16 +539,15 @@ export class PrismaticJoint extends JointPart {
   }
 
   /**
-   * Per-frame piston drive with the Jaybit trigger merge (PrismaticJoint.as
-   * Update :615-670): `isKeyDown || triggerMotor*` drive the piston; the
-   * stiff-hold bookkeeping (wasKeyDown1/2) includes the trigger flags. NOTE:
-   * unlike RevoluteJoint, the legacy prismatic Update has NO explicit
-   * key-overrides-opposing-trigger branches — ported as shipped.
+   * Per-frame piston drive: `isKeyDown || triggerMotor*` drive the piston;
+   * the stiff-hold bookkeeping (wasKeyDown1/2) includes the trigger flags.
+   * Unlike RevoluteJoint there is no key-overrides-opposing-trigger rule: a
+   * key and an opposing trigger both apply.
    */
   public Update(world: b2World): void {
     if (this.m_joint && this.enablePiston) {
       var joint = this.m_joint as b2PrismaticJoint;
-      // IB3 SlidingJoint.Update (:346-391): both auto directions == oscillation
+      // Both auto directions == oscillation
       // (autoOscillate is IB2's legacy "both" flag); a single auto direction is
       // continuous one-directional drive. Travel bounds shift for beginExpanded.
       var oscillate: boolean = this.autoOscillate || (this.autoExpand && this.autoRetract);
@@ -638,7 +625,7 @@ export class PrismaticJoint extends JointPart {
   }
 
   public KeyInput(key: number, up: boolean, replay: boolean): void {
-    // IB3 SlidingJoint.KeyInput (:334-343): expand/retract keys only register
+    // Expand/retract keys only register
     // while their enable flags are set. isKeyDown1 == expand (pistonUpKey),
     // isKeyDown2 == retract (pistonDownKey).
     if (this.enableKeyExpand && key == this.pistonUpKey) this.isKeyDown1 = !up;

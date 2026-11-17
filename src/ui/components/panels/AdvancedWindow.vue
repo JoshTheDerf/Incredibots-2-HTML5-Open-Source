@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// Faithful port of Jaybit's pop-up Advanced windows (Gui/AdvancedPropertiesWindow.as
-// + Gui/AdvancedCannonWindow.as), opened by the "Advanced" button in each part
-// panel. Replaces the old inline collapsible AdvancedProps/TriggerProps sections.
+// The pop-up "Advanced" windows (trigger / collision-layer settings), opened by
+// the "Advanced" button in each part panel. Replaces the old inline collapsible AdvancedProps/TriggerProps sections.
 //
 // Four layout variants, matching the legacy window's shapeAdv / slidingAdv /
 // jointAdv sub-sprites + the separate AdvancedCannonWindow:
@@ -9,7 +8,7 @@
 //               each = "Trigger Names" input + action combo (None/Destroy/
 //               Rotate CW/Rotate CCW/Expand/Contract/Fire) + "Same name hit" +
 //               "On ground hit"; then Collision Groups (A-D + Self-collision).
-//               (Shape friction/restitution are NOT here — Jaybit put those
+//               (Shape friction/restitution are NOT here — put those
 //               sliders in the main PartEditWindow object panel, so ours live in
 //               ShapeProps now.)
 //   - "cannon"  (Cannon): a single "Trigger Names" textarea (the triggerList),
@@ -19,8 +18,7 @@
 //   - "target"  (RevoluteJoint/FixedJoint/Thrusters/TextPart): the big "Trigger
 //               Names" textarea only (jointAdv).
 //
-// APPLY SEMANTICS (matching Jaybit): the legacy window applied on OK via a single
-// cont.triggerText(...) submit and DISCARDED on Cancel. We reproduce that by
+// APPLY SEMANTICS: edits apply on OK and are DISCARDED on Cancel. We do that by
 // BUFFERING every edit in plain local reactive state (seeded once when the modal
 // opens) and dispatching one { type: "batch" } of the per-property commands on
 // OK — a single undo step. Cancel just closes.
@@ -28,7 +26,7 @@
 // This buffering also fixes the reported bug where the action dropdown and the
 // two checkboxes were not editable: the old inline TriggerProps bound those
 // controls to `computed`s whose getter read a NON-reactive live Part via
-// game.parts.find(). Because that read returned the same object reference across
+// game.parts.find. Because that read returned the same object reference across
 // state emits, the getter never re-evaluated after a dispatch, so Nuxt UI's
 // controlled v-model instantly reverted the control to the stale value (the text
 // input escaped this only because it used a decoupled local ref). Plain local
@@ -79,7 +77,7 @@ const headerTitle = computed(() => {
 	}
 });
 
-// --- challenge gating (AdvancedPropertiesWindow.as:943-976) ------------------
+// --- challenge gating ------------------
 // Triggers hidden in a challenge PLAY session that forbids them. The A-D
 // collision-group boxes and the subColl box are disabled INDEPENDENTLY
 // (m_collABox..m_collDBox on !collisionGroupsAllowed; m_subCollBox on
@@ -88,7 +86,7 @@ const triggersDisallowed = computed(() => !!(game.challenge?.playMode && !game.c
 const collGroupsDisallowed = computed(() => !!(game.challenge?.playMode && !game.challenge.restrictions.collisionGroups));
 const subCollDisallowed = computed(() => !!(game.challenge?.playMode && !game.challenge.restrictions.subCollisions));
 
-// --- action combo (AdvancedPropertiesWindow.as:157-163) ----------------------
+// --- action combo ----------------------
 // {label, value} pairs over the TRIGGER_* constants — no positional index math.
 const ACTION_ITEMS = [
 	{ label: "None", value: TRIGGER_NONE },
@@ -228,7 +226,7 @@ function ok(): void {
 			<div v-if="showCollisionGroups" class="groups">
 				<span class="groups-label">Collision Groups</span>
 				<!-- A-D and Self-collision are disallowed INDEPENDENTLY by the active
-				     challenge (AdvancedPropertiesWindow.as:960-975); the core refuses
+				     challenge; the core refuses
 				     the blocked halves too. -->
 				<p v-if="collGroupsDisallowed || subCollDisallowed" class="note">
 					{{ collGroupsDisallowed && subCollDisallowed

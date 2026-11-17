@@ -50,11 +50,11 @@ export type Command =
 	| { type: "setTool"; tool: ToolMode }
 	// Create a shape from the ORIGINAL click-drag gesture (ControllerGame.mouseClick
 	// NEW_CIRCLE/NEW_RECT/NEW_TRIANGLE, :2190/:2217/:2282). Per kind:
-	//   circle   — (x1,y1) is the CENTRE (press), radius = dist to (x2,y2) release  (:2196-2204)
-	//   rect     — (x1,y1)..(x2,y2) are opposite corners (press..release)           (:2228-2232)
+	//   circle   — (x1,y1) is the CENTRE (press), radius = dist to (x2,y2) release
+	//   rect     — (x1,y1)..(x2,y2) are opposite corners (press..release)
 	//   triangle — (x1,y1)..(x2,y2) is the BASE edge (first press-drag-release, the
-	//              base length clamped to Triangle's range :2295-2316) and (x3,y3)
-	//              is the APEX (a second click, validated :2352-2360). x3/y3 are
+	//              base length clamped to Triangle's range) and (x3,y3)
+	//              is the APEX (a second click, validated). x3/y3 are
 	//              REQUIRED for triangle and ignored otherwise — matching the
 	//              original's 3-click gesture faithfully.
 	// GameCore clamps each dimension to the Part's legal size range and rejects a
@@ -66,9 +66,7 @@ export type Command =
 	// b2_maxPolygonVertices) vertices, so it gets its own command; the multi-click
 	// gesture (GameCanvas newPolygon) enforces convexity + vertex-count + minimum
 	// side length while placing them, then dispatches the accumulated ring here.
-	// IB3 v0.00.33b has no interactive polygon draw tool (polygons only arrive via
-	// import/copy — PolygonPart.as); this is a new IB2/Jaybit editor gesture whose
-	// UX mirrors the existing triangle create (click-per-vertex, close by clicking
+	// The gesture's UX mirrors the existing triangle create (click-per-vertex, close by clicking
 	// the first vertex / Enter, Escape cancels). GameCore re-validates convexity +
 	// count and no-ops a degenerate ring, then builds + selects the part exactly
 	// like createShape (default colour/material, undoable via the same history path).
@@ -125,13 +123,13 @@ export type Command =
 	| { type: "subtractShapes"; targetId: number; subtrahendIds: number[] }
 	| { type: "createText"; x: number; y: number; text: string }
 	// Attach a Thrusters / Cannon at the click point. createThrusters snaps onto
-	// the single shape under (x,y) (ControllerGame.MaybeCreateThrusters :6797);
-	// createCannon places a free-standing Cannon ShapePart (NEW_CANNON flow :2251).
+	// the single shape under (x,y);
+	// createCannon places a free-standing Cannon ShapePart (NEW_CANNON flow).
 	| { type: "createThrusters"; x: number; y: number }
 	| { type: "createCannon"; x: number; y: number }
 	// Create a FIXED or REVOLUTE joint at the click point, attaching the two
 	// overlapping shapes under (x,y). Mirrors ControllerGame.MaybeCreateJoint
-	// (:6731). Needs ≥2 overlapping editable+enabled shapes. When exactly two
+	//. Needs ≥2 overlapping editable+enabled shapes. When exactly two
 	// overlap, the joint is created immediately; when MORE than two overlap, the
 	// core enters a >2-overlap DISAMBIGUATION cycle instead (pendingJoint) that the
 	// UI drives with cycleJointCandidate / finalizeJoint. When snapToCenter is on,
@@ -140,7 +138,7 @@ export type Command =
 	// gesture below, NOT this command.
 	| { type: "createJoint"; kind: "fixed" | "revolute"; x: number; y: number }
 	// Two-click PRISMATIC-joint gesture (ControllerGame
-	// MaybeStartCreatingPrismaticJoint :6844 / MaybeFinishCreatingPrismaticJoint
+	// MaybeStartCreatingPrismaticJoint / MaybeFinishCreatingPrismaticJoint
 	// :6884). Click 1 (startPrismaticJoint) picks shape #1 and the slide-axis START
 	// point; click 2 (finishPrismaticJoint) picks shape #2 and the axis END point.
 	// The slide axis + initLength derive from (p1→p2). Both snap to shape centres
@@ -156,7 +154,7 @@ export type Command =
 	| { type: "startPrismaticJoint"; x: number; y: number; bypassSnap?: boolean }
 	| { type: "finishPrismaticJoint"; x: number; y: number; bypassSnap?: boolean }
 	// >2-overlap disambiguation cycle (ControllerGame FINALIZING_JOINT click-cycle
-	// :2435-2473 + drag-to-finalize :1668-1765). cycleJointCandidate advances which
+	// :2435-2473 + drag-to-finalize). cycleJointCandidate advances which
 	// candidate pair/single is highlighted; finalizeJoint commits the current pick;
 	// cancelJointGesture aborts the whole joint gesture (also clears a pending
 	// prismatic first click). No-ops when no joint gesture is active.
@@ -166,23 +164,23 @@ export type Command =
 	| { type: "deleteParts"; partIds: number[] }
 	| { type: "moveParts"; partIds: number[]; dx: number; dy: number }
 	| { type: "rotateParts"; partIds: number[]; angle: number }
-	// --- resize gesture lifecycle (ControllerGame.scaleButton :3975 + RESIZING_SHAPES
-	// MouseDrag :1553 + commit-on-up :2070). Unlike the per-move incremental
+	// --- resize gesture lifecycle (ControllerGame.scaleButton + RESIZING_SHAPES
+	// MouseDrag + commit-on-up). Unlike the per-move incremental
 	// `resizeParts`, this mirrors the legacy gesture: resizeStart captures a
 	// baseline (pivot = selectedParts[0]'s anchor, per-part dragOff + PrepareForResizing)
 	// over the ATTACHED CLUSTER of the selection; resizeParts carries the TOTAL
-	// from-baseline scale factor (mouseXWorld − firstClickX, mapped :1555-1562);
+	// from-baseline scale factor (mouseXWorld − firstClickX, mapped);
 	// resizeEnd commits (fit check + clears the gesture). scaleFactor is the raw
 	// legacy total factor already mapped by the caller.
 	| { type: "resizeStart"; partIds: number[] }
 	| { type: "resizeParts"; scaleFactor: number }
 	| { type: "resizeEnd" }
 	// Mirror the selected parts about selectedParts[0]'s pivot, cloning shapes and
-	// rebinding joints/thrusters (ControllerGame.mirrorHorizontal :3489 /
-	// mirrorVertical :3732). DEVIATION: the legacy begins a PASTE mouse-drag of the
+	// rebinding joints/thrusters (ControllerGame.mirrorHorizontal /
+	// mirrorVertical). DEVIATION: the legacy begins a PASTE mouse-drag of the
 	// clones; the port places them at their mirrored positions and selects them.
 	| { type: "mirrorParts"; partIds: number[]; axis: "horizontal" | "vertical" }
-	// --- clipboard (ControllerGame.copyButton :4966 / cutButton :4892 / pasteButton
+	// --- clipboard (ControllerGame.copyButton / cutButton / pasteButton
 	// :5023). copyParts snapshots the selected shapes + the joints/thrusters BETWEEN
 	// them into GameCore's clipboard field (NOT render state). cutParts = copy +
 	// delete. pasteParts clones the clipboard, offsets the clones, assigns fresh ids,
@@ -191,7 +189,7 @@ export type Command =
 	| { type: "copyParts"; partIds: number[] }
 	| { type: "cutParts"; partIds: number[] }
 	| { type: "pasteParts"; dx?: number; dy?: number }
-	// --- z-order (ControllerGame.frontButton :4351 / backButton :4375). Reorder the
+	// --- z-order (ControllerGame.frontButton / backButton). Reorder the
 	// selected parts within the parts array: front = drawn last (on top), back =
 	// drawn first (behind).
 	| { type: "movePartsToFront"; partIds: number[] }
@@ -199,6 +197,10 @@ export type Command =
 	// When `makeDefault` is set, the colour also becomes the default for newly
 	// created parts (ControllerGame.colourButton's `defaultColour` flag, :4454-4461).
 	| { type: "setColour"; partIds: number[]; r: number; g: number; b: number; opacity: number; makeDefault?: boolean }
+	// Live colour preview while the colour picker is open: sets each listed
+	// part's colour WITHOUT an undo step (the picker restores the originals with
+	// this before its single undoable setColour, or on cancel). Opacity 0-1.
+	| { type: "previewColours"; colours: { partId: number; r: number; g: number; b: number; opacity: number }[] }
 	// --- per-property part edits (ported from ControllerGame + src/Actions/*) ---
 	// Shape (ShapePart: Circle/Rectangle/Triangle/Cannon). Values are absolute
 	// (the legacy sliders set the field directly; the Action only recorded a
@@ -206,7 +208,7 @@ export type Command =
 	| { type: "setDensity"; partIds: number[]; value: number }
 	// Fragility (superset/prototype): 0..MAX_FRAGILITY shatter-susceptibility.
 	| { type: "setFragility"; partIds: number[]; value: number }
-	// Friction / restitution: UI-scale 1..30 like density (Jaybit sliders,
+	// Friction / restitution: UI-scale 1..30 like density (sliders,
 	// ControllerGame.frictionSlider/restitutionSlider; text entry clamped via
 	// CheckFriction/CheckRestitution against the challenge min/max). Converted
 	// to Box2D values only at Init (Util.ConvertFriction/RestitutionToBox2D).
@@ -214,8 +216,8 @@ export type Command =
 	| { type: "setRestitution"; partIds: number[]; value: number }
 	| { type: "setCollide"; partIds: number[]; value: boolean }
 	// Collision layers A-D + "Self-collision" + "Collides", applied together as
-	// the Jaybit Advanced-properties submit does (ControllerGame triggerText
-	// handler :6985-7041). Applies to ShapeParts AND PrismaticJoints (which
+	// the Advanced-properties submit does (ControllerGame triggerText
+	// handler). Applies to ShapeParts AND PrismaticJoints (which
 	// carry their own collA-D/subColl/collide).
 	| {
 			type: "setCollisionGroups";
@@ -227,8 +229,7 @@ export type Command =
 			subColl: boolean;
 			collide: boolean;
 	  }
-	// --- triggers (Jaybit; AdvancedPropertiesWindow OK -> ControllerGame.triggerText
-	// :6920-7160). setShapeTrigger edits ONE slot (1 or 2) of a trigger SOURCE
+	// --- triggers (the Advanced window's OK). setShapeTrigger edits ONE slot (1 or 2) of a trigger SOURCE
 	// shape (ShapePart, not Cannon); every field is optional so multi-edit can
 	// leave "[varies]"/unresolved values unchanged. `name` is the comma-separated
 	// trigger-name CSV (the "Trigger Names" input; `[`/`]` are stripped and the
@@ -249,13 +250,16 @@ export type Command =
 	| { type: "setTriggerList"; partIds: number[]; value: string }
 	| { type: "setCameraFocus"; partIds: number[]; value: boolean }
 	| { type: "setFixate"; partIds: number[]; value: boolean }
-	// IB3 superset: lock/unlock a part (locked parts can't be selected/edited).
+	// Lock/unlock a part (locked parts can't be selected/edited).
 	| { type: "setLocked"; partIds: number[]; value: boolean }
-	// IB3 superset: per-part outline opacity (0..255) + joint/thruster "show graphic in sim".
+	// Per-part outline opacity (0..255) + joint/thruster "show graphic in sim".
 	| { type: "setBorderOpacity"; partIds: number[]; value: number }
 	| { type: "setVisualInSim"; partIds: number[]; value: boolean }
-	// IB3 superset: joint/thruster graphic scales with zoom (true) vs constant on-screen size.
+	// Joint/thruster graphic scales with zoom (true) vs constant on-screen size.
 	| { type: "setScaleToZoom"; partIds: number[]; value: boolean }
+	// Per-part cosmetic look for one slot: a sku, "" = plain, null = back to the
+	// viewer's equipped default (see partCosmetics.ts).
+	| { type: "setPartCosmetic"; partIds: number[]; slot: string; value: string | null }
 	| { type: "setFixedRotation"; partIds: number[]; value: boolean }
 	| { type: "setOutline"; partIds: number[]; value: boolean }
 	| { type: "setOutlineBehind"; partIds: number[]; value: boolean }
@@ -269,13 +273,13 @@ export type Command =
 	| { type: "setJointSpeed"; partIds: number[]; value: number }
 	| { type: "setJointLimits"; partIds: number[]; lower: number | null; upper: number | null }
 	| { type: "setJointControlKey"; partIds: number[]; which: "cw" | "ccw" | "up" | "down"; key: number }
-	// autoExpand/autoRetract are INDEPENDENT prismatic auto directions (IB3
-	// SlidingJoint.as:53-55); "oscillate" remains the both-directions shortcut.
+	// autoExpand/autoRetract are INDEPENDENT prismatic auto directions;
+	// "oscillate" remains the both-directions shortcut.
 	| { type: "setJointAutoOn"; partIds: number[]; which: "cw" | "ccw" | "oscillate" | "expand" | "retract"; value: boolean }
-	// IB3 per-direction key enable (RotatingJoint enableKeyCW/CCW :37-39;
-	// SlidingJoint enableKeyExpand/Retract :89-91).
+	// Per-direction key enable (RotatingJoint enableKeyCW/CCW;
+	// SlidingJoint enableKeyExpand/Retract).
 	| { type: "setJointEnableKey"; partIds: number[]; which: "cw" | "ccw" | "expand" | "retract"; value: boolean }
-	// IB3 SlidingJoint.beginExpanded (:57): piston starts fully expanded.
+	// PrismaticJoint.beginExpanded: piston starts fully expanded.
 	| { type: "setJointBeginExpanded"; partIds: number[]; value: boolean }
 	| { type: "setJointStiff"; partIds: number[]; value: boolean }
 	| { type: "setJointInitialLength"; partIds: number[]; value: number }
@@ -283,13 +287,13 @@ export type Command =
 	| { type: "setThrusterStrength"; partIds: number[]; value: number }
 	| { type: "setThrusterKey"; partIds: number[]; key: number }
 	| { type: "setThrusterAutoOn"; partIds: number[]; value: boolean }
-	// IB3 Thrusters.enableKey (:24): whether the thrust key is honored at all.
+	// Thrusters.enableKey: whether the thrust key is honored at all.
 	| { type: "setThrusterEnableKey"; partIds: number[]; value: boolean }
 	// Cannon
 	| { type: "setCannonStrength"; partIds: number[]; value: number }
 	| { type: "setCannonFireKey"; partIds: number[]; key: number }
-	// Bomb (IB3 port). One command with optional fields, mirroring setShapeTrigger's
-	// omitted-means-unchanged convention. Ranges from IB3 Util.as BO_* consts:
+	// Bomb. One command with optional fields, mirroring setShapeTrigger's
+	// omitted-means-unchanged convention. Ranges (see Bomb.MIN_*/MAX_*):
 	// blastRadius 0..50 (world units), strength 0..40, delay ms >= 0,
 	// repeat >= 0 (0 == unlimited when repeatable), sensitivity 0..100.
 	| {
@@ -313,7 +317,7 @@ export type Command =
 	| { type: "setTextDisplayKey"; partIds: number[]; key: number }
 	| { type: "setTextAlwaysVisible"; partIds: number[]; value: boolean }
 	| { type: "setTextScaleWithZoom"; partIds: number[]; value: boolean }
-	// IB3 TextPart.angle (:30, radians) and visibleOnStart (:32).
+	// TextPart.angle and visibleOnStart.
 	| { type: "setTextAngle"; partIds: number[]; value: number }
 	| { type: "setTextVisibleOnStart"; partIds: number[]; value: boolean }
 	// --- sandbox environment (ported from AdvancedSandboxWindow Apply flow) ---
@@ -322,7 +326,7 @@ export type Command =
 	// settings, and while editing rebuild the isSandbox terrain bodies + world
 	// bounds from the new terrainType/size WITHOUT touching robot parts or the
 	// sim. Gravity is applied at the NEXT play (world creation), not live —
-	// GetGravity() is read at world-creation time (spec §4). Enum axes match
+	// GetGravity is read at world-creation time (spec §4). Enum axes match
 	// SandboxSettings.* (size 0-2, terrainType 0-2, terrainTheme 0-6,
 	// background 0-6, R/G/B 0-255).
 	| {
@@ -336,7 +340,7 @@ export type Command =
 			backgroundG: number;
 			backgroundB: number;
 			/**
-			 * IB3 water settings (WaterWindow.as / P6 water panel). Optional so
+			 * Water settings. Optional so
 			 * pre-water callers keep working: when absent the current sandbox
 			 * water settings are preserved unchanged. Like gravity, water takes
 			 * effect at the NEXT play (WaterSystem is built at world creation).
@@ -351,7 +355,7 @@ export type Command =
 			 */
 			physicsEngine?: number;
 			/**
-			 * IB3 superset (SandboxSettingsPanel): horizontal gravity + restitution
+			 * (SandboxSettingsPanel): horizontal gravity + restitution
 			 * combine mode. Optional; when absent the current values are preserved.
 			 * Take effect at the NEXT play (applied at world creation).
 			 */
@@ -360,9 +364,9 @@ export type Command =
 	  }
 	// --- view menu (ControllerGame BuildViewMenu) ---
 	// Display toggles + zoom, ported faithfully. The toggles flip the edit-view
-	// flags (jointBox :5261 / colourBox :5271 / globalOutlineBox :5266 / centerBox
+	// flags (jointBox / colourBox / globalOutlineBox / centerBox
 	// :5257 -> ControllerGameGlobals.showJoints/showColours/showOutlines/snapToCenter);
-	// zoom adjusts camera.scale by the Zoom() factor (4/3 in, 3/4 out :6705) about
+	// zoom adjusts camera.scale by the Zoom factor (4/3 in, 3/4 out) about
 	// the view centre, clamped to [MIN_ZOOM_VAL, MAX_ZOOM_VAL] = [12, 75].
 	| { type: "toggleShowJoints" }
 	| { type: "toggleShowColours" }
@@ -371,7 +375,7 @@ export type Command =
 	| { type: "zoomIn" }
 	| { type: "zoomOut" }
 	// Center the camera on the current selection's bounding-box centroid (View menu
-	// "Center on Selection" → ControllerGame.CenterOnSelected :2542-2564). No-op when
+	// "Center on Selection" → ControllerGame.CenterOnSelected). No-op when
 	// nothing is selected.
 	| { type: "centerOnSelection" }
 	// Pan the editor camera by dragging empty world space with the Select tool
@@ -390,13 +394,18 @@ export type Command =
 	// point stays under it after the zoom (pinch-about-focal-point) — unlike
 	// zoomIn/zoomOut which hold the view CENTRE fixed. Not undoable (a view change).
 	| { type: "zoomCamera"; scaleFactor: number; focusX: number; focusY: number; viewW: number; viewH: number }
+	// Report the current canvas size (CSS px) to the core. Stored transiently (not
+	// state / undo / serialization) and read at session setup to fit the DEFAULT
+	// camera zoom to the viewport, so a large display doesn't read as "zoomed out"
+	// (cameraOps.applyViewportZoom). Does not itself move the camera — a pure view
+	// hint, dispatched by GameCanvas on mount + resize.
+	| { type: "setViewport"; w: number; h: number }
 	// --- selection (view state, but routed through the core so it stays authoritative) ---
 	| { type: "select"; partIds: number[]; additive?: boolean }
 	| { type: "clearSelection" }
 	// --- batch (group property edit) ---
 	// Apply an ORDERED list of sub-commands as a SINGLE undoable step (the
-	// MultiEditWindow "OK" equivalent — Actions/MultiActionsAction.as, which holds
-	// an array of Actions and forwards Undo/Redo to each). GameCore pushes ONE
+	// multi-edit window's "OK"). GameCore pushes ONE
 	// history snapshot for the whole batch and notifies subscribers once, so a group
 	// edit of N fields across M parts collapses to one undo. Sub-commands run
 	// through the same per-command handlers (each still clamps per part), so only
@@ -411,7 +420,7 @@ export type Command =
 	| { type: "loadRobot"; data: Uint8Array }
 	| { type: "newRobot" }
 	// Clear All (Edit menu) — same effect as New Robot: drop all editable robot
-	// parts, keep the sandbox terrain (ControllerGame.clearButton :4845).
+	// parts, keep the sandbox terrain.
 	| { type: "clearAll" }
 	// Start a completely fresh sandbox session (the menu's "Sandbox Mode" /
 	// "Advanced Sandbox" — legacy sandboxButton -> new ControllerSandbox). Unlike
@@ -458,7 +467,7 @@ export type Command =
 	| { type: "removeLossCondition"; index: number }
 	| { type: "setWinConditionsAnded"; value: boolean }
 	// --- interactive condition stage-picking (ConditionsWindow addWin/LossButtonPressed
-	// + ControllerGame GetBox/HLine/VLine/ShapeForConditions :1088-1114) ---
+	// + ControllerGame GetBox/HLine/VLine/ShapeForConditions) ---
 	// The panel gathers the drafted condition (name/subject/object/immediate) and
 	// dispatches `startConditionPick`; GameCore stores the draft on
 	// state.conditionDraft and computes what pick to await from subject/object
@@ -496,8 +505,7 @@ export type Command =
 			prismatic: boolean;
 			thrusters: boolean;
 			cannons: boolean;
-			// Jaybit "Exclude Triggers" (RestrictionsWindow.as:302-310/:736 —
-			// challenge.triggersAllowed = !box.selected). Optional so pre-Jaybit
+			// "Exclude Triggers" (challenge.triggersAllowed = !value). Optional so older
 			// dispatch sites keep compiling; omitted == leave unchanged.
 			triggers?: boolean;
 	  }
@@ -510,7 +518,7 @@ export type Command =
 			showConditions: boolean;
 	  }
 	// Numeric limits; null == the ∓Number.MAX_VALUE "no limit" sentinel. The
-	// Jaybit friction/restitution limits are optional so pre-Jaybit dispatch
+	// friction/restitution limits are optional so pre-dispatch
 	// sites keep compiling; omitted == null == no limit.
 	| {
 			type: "setPartLimits";
@@ -551,13 +559,13 @@ export type Command =
 	// --- live play-mode interaction (RUNNING sim only) ---
 	// A keyboard event during the running sim, driving robot control: motors,
 	// pistons, thrusters, cannons, text displays. Faithful port of
-	// ControllerGame.keyInput (:1868-1883): forwards KeyInput(key, up, false) to
+	// ControllerGame.keyInput: forwards KeyInput(key, up, false) to
 	// every part (setting each part's live control flags, which its per-step
 	// Update reads) and records ONLY text-display / cannon-fire keys (on key up)
 	// into the replay stream. `up` is false on key-down, true on key-up.
 	| { type: "keyInput"; key: number; up: boolean }
 	// Mouse-joint grab/drag of a body during the running sim (ControllerGame
-	// MouseDrag :1782-1809). start creates a b2MouseJoint targeting the body under
+	// MouseDrag). start creates a b2MouseJoint targeting the body under
 	// (worldX,worldY); move retargets it to the cursor; end destroys it. World
 	// units (screenToWorld already applied by the caller).
 	| { type: "mouseJointStart"; worldX: number; worldY: number }

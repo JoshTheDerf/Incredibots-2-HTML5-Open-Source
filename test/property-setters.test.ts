@@ -240,7 +240,24 @@ describe("selectedPart snapshot scales opacity back to 0-1 (GameCore.ts:337)", (
 		selectOne(core, ids[0]);
 		const snap = core.getState().edit.selectedPart!;
 		expect(snap.opacity).toBe(1); // 255/255
-		expect(snap.red).toBe(253); // channels remain 0-255
+		expect(snap.red).toBe(245); // channels remain 0-255
 		expect(snap.density).toBe(15);
+	});
+});
+
+describe("previewColours — live colour preview without undo steps", () => {
+	it("previews without history, and preview-restore + setColour is one undo step", () => {
+		const { core, ids } = coreWithParts(new Circle(0, 0, 1));
+		const before = { r: getPart(core, ids[0]).red, g: getPart(core, ids[0]).green, b: getPart(core, ids[0]).blue };
+		for (const r of [10, 20, 30]) core.dispatch({ type: "previewColours", colours: [{ partId: ids[0], r, g: 1, b: 2, opacity: 0.5 }] });
+		expect(getPart(core, ids[0]).red).toBe(30);
+		expect(getPart(core, ids[0]).opacity).toBe(127.5);
+		expect(core.getState().edit.canUndo).toBe(false);
+		// The picker's Apply: restore the originals, then one undoable setColour.
+		core.dispatch({ type: "previewColours", colours: [{ partId: ids[0], ...before, opacity: 1 }] });
+		core.dispatch({ type: "setColour", partIds: ids, r: 30, g: 1, b: 2, opacity: 0.5 });
+		core.dispatch({ type: "undo" });
+		const p = core.getState().parts[0] as Circle;
+		expect([p.red, p.green, p.blue, p.opacity]).toEqual([before.r, before.g, before.b, 255]);
 	});
 });

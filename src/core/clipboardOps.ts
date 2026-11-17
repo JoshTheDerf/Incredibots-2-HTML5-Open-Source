@@ -1,13 +1,13 @@
 // Clipboard (copy / cut / paste) + z-order (move to front / back).
 //
 // Extracted from GameCore's "Clipboard" and "Z-order" sections. Faithful port
-// of ControllerGame.copyButton (:4966), cutButton (:4892) and pasteButton
-// (:5023): copyButton snapshots the selected shapes/text plus any joint/
+// of ControllerGame.copyButton, cutButton and pasteButton
+//: copyButton snapshots the selected shapes/text plus any joint/
 // thruster whose endpoints are ALL in the selection (the same partMapping idea
 // as mirror), cloning each via MakeCopy so the clipboard is independent of the
 // live graph; cut = copy + delete; paste clones the clipboard again (so it
 // survives repeated pastes), offsets the clones, assigns fresh ids, appends
-// and selects them. Z-order is the frontButton (:4351) / backButton (:4375)
+// and selects them. Z-order is the frontButton / backButton
 // port. Free functions over the CoreInternals seam.
 
 import { JointPart } from "../Parts/JointPart";
@@ -22,7 +22,7 @@ import { clipboardPartKind, partCarriesTriggers } from "./importExport";
 import { deriveSelectedPart, snapshotOf } from "./partOps";
 
 // Fixed world-unit offset applied to pasted clones when the caller supplies no
-// explicit dx/dy. The legacy pasteButton (:5085) places the clones under the
+// explicit dx/dy. The legacy pasteButton places the clones under the
 // mouse cursor and begins a PASTE mouse-drag; the headless core has no cursor, so
 // it nudges the copy by this delta (like the mirror port's place-and-select
 // DEVIATION) so the paste is visibly offset from the original.
@@ -33,7 +33,7 @@ const PASTE_OFFSET = 1.0;
  * ShapePart/TextPart is MakeCopy'd, and every selected joint/thruster whose
  * endpoint shapes are BOTH in the selection is re-bound onto the clones (a
  * joint/thruster with an endpoint outside the selection is dropped). Mirrors
- * copyButton's partMapping pass (:4982-5018). The result holds fresh Part
+ * copyButton's partMapping pass. The result holds fresh Part
  * instances with NO ids (paste mints them).
  */
 export function cloneSelectionForClipboard(core: CoreInternals, partIds: number[]): Part[] {
@@ -45,7 +45,7 @@ export function cloneSelectionForClipboard(core: CoreInternals, partIds: number[
 	// Parallel to selectedParts: the ShapePart clone, or -1 for text/joints/thrusters.
 	const partMapping: (ShapePart | -1)[] = [];
 
-	// Pass 1 — shapes + text (:4984-4995).
+	// Pass 1 — shapes + text.
 	for (const sp of selectedParts) {
 		if (sp instanceof ShapePart) {
 			const copy = sp.MakeCopy();
@@ -60,7 +60,7 @@ export function cloneSelectionForClipboard(core: CoreInternals, partIds: number[
 	}
 
 	// Pass 2 — joints + thrusters whose endpoints are all in the selection
-	// (:4996-5017). Rebind onto the Pass-1 clones via the index mapping.
+	//. Rebind onto the Pass-1 clones via the index mapping.
 	for (let i = 0; i < selectedParts.length; i++) {
 		const sp = selectedParts[i];
 		if (sp instanceof JointPart) {
@@ -91,21 +91,21 @@ export function cloneSelectionForClipboard(core: CoreInternals, partIds: number[
 }
 
 /**
- * copyParts — ControllerGame.copyButton (:4966). Snapshot the selection into the
+ * copyParts — ControllerGame.copyButton. Snapshot the selection into the
  * clipboard (no state mutation, no undo). Editing-phase only.
  */
 export function handleCopy(core: CoreInternals, partIds: number[]): void {
 	core.clipboard = cloneSelectionForClipboard(core, partIds);
-	// HomeMovies milestone (ControllerHomeMovies.copyButton :433-439): the ragdoll
+	// HomeMovies milestone: the ragdoll
 	// was copied -> dialog 45 "copied". Cursor-gated. (exportRobot also emits this
 	// for the encoded-robot copy path; the copy button is the faithful trigger.)
 	if (core.tutorialMachine) core.notifyTutorial({ type: "progress", key: "copied" });
 }
 
 /**
- * cutParts — ControllerGame.cutButton (:4892). copy + delete the selection. The
+ * cutParts — ControllerGame.cutButton. copy + delete the selection. The
  * delete reuses the deleteParts filtering (same graph edit). Undoable via the
- * apply() history snapshot (registered mutating).
+ * apply history snapshot (registered mutating).
  */
 export function handleCut(core: CoreInternals, partIds: number[]): void {
 	handleCopy(core, partIds);
@@ -124,13 +124,13 @@ export function handleCut(core: CoreInternals, partIds: number[]): void {
 }
 
 /**
- * pasteParts — ControllerGame.pasteButton (:5023). Clone the clipboard AGAIN (so
+ * pasteParts — ControllerGame.pasteButton. Clone the clipboard AGAIN (so
  * repeated pastes stay independent), offset the clones, assign fresh ids, append
  * them and select them. Joints/thrusters are re-bound onto the freshly-cloned
  * shapes (same partMapping idea). Undoable (registered mutating).
  *
  * OFFSET: the legacy paste places the clones under the mouse cursor and begins a
- * PASTE mouse-drag (:5085-5252). The headless core has no cursor/drag, so — like
+ * PASTE mouse-drag. The headless core has no cursor/drag, so — like
  * the mirror port's DEVIATION — it applies a small fixed world-unit delta
  * (PASTE_OFFSET) so the pasted copy is visibly offset from the original and
  * immediately selected, or honours an explicit dx/dy when the caller supplies one.
@@ -138,7 +138,7 @@ export function handleCut(core: CoreInternals, partIds: number[]): void {
 export function handlePaste(core: CoreInternals, dx: number | undefined, dy: number | undefined): void {
 	if (core.clipboard.length === 0) return;
 
-	// Restriction gate (pasteButton :5047-5058): reject a paste whose parts are
+	// Restriction gate: reject a paste whose parts are
 	// disallowed by the active challenge. partTypeAllowed handles each type.
 	if (core.challenge) {
 		for (const p of core.clipboard) {
@@ -147,7 +147,7 @@ export function handlePaste(core: CoreInternals, dx: number | undefined, dy: num
 		}
 	}
 
-	// Trigger restriction gate (jaybit pasteButton :9183-9256): in challenge
+	// Trigger restriction gate (pasteButton): in challenge
 	// play mode with !triggersAllowed, pasting parts carrying ANY trigger
 	// config (a shape with a trigger name/action, or a joint/thruster/cannon
 	// with a triggerList) is rejected with the legacy dialog.
@@ -172,7 +172,7 @@ export function handlePaste(core: CoreInternals, dx: number | undefined, dy: num
 	for (const sp of clip) {
 		if (sp instanceof ShapePart) {
 			const copy = sp.MakeCopy();
-			// Offset the clone (:5085-5088 places at the cursor; port offsets).
+			// Offset the clone.
 			copy.Move(copy.centerX + offX, copy.centerY + offY);
 			newParts.push(copy);
 			cloneByIndex.push(copy);
@@ -232,13 +232,13 @@ export function handlePaste(core: CoreInternals, dx: number | undefined, dy: num
 	};
 	core.markChanged();
 	if (core.challenge) core.syncChallenge();
-	// HomeMovies milestone (ControllerHomeMovies.Update :412): the copied ragdoll
+	// HomeMovies milestone: the copied ragdoll
 	// was pasted -> dialog 46 "pasted". Cursor-gated.
 	if (core.tutorialMachine) core.notifyTutorial({ type: "progress", key: "pasted" });
 }
 
 /**
- * movePartsToFront — ControllerGame.frontButton (:4351-4373). Remove the selected
+ * movePartsToFront — ControllerGame.frontButton. Remove the selected
  * parts from the parts array and re-append them at the END (drawn last / on top),
  * preserving their relative order. Attached joints/thrusters are NOT moved with
  * them — frontButton only moves the selected part itself (the joint has its own
@@ -254,7 +254,7 @@ export function handleMoveToFront(core: CoreInternals, partIds: number[]): void 
 }
 
 /**
- * movePartsToBack — ControllerGame.backButton (:4375-4397). Move the selected
+ * movePartsToBack — ControllerGame.backButton. Move the selected
  * parts to the FRONT of the array (drawn first / behind), preserving relative
  * order. The legacy backButton stops moving a part behind a non-editable part
  * (the sandbox terrain, :4389-4391) so a robot part never sinks below the ground;
@@ -267,13 +267,13 @@ export function handleMoveToBack(core: CoreInternals, partIds: number[]): void {
 	if (moved.length === 0) return;
 	const rest = core.state.parts.filter((p) => !move.has(p.id));
 	// Find the insertion point: after the leading run of non-editable parts
-	// (terrain), so moved robot parts stay above the ground (backButton :4389).
+	// (terrain), so moved robot parts stay above the ground.
 	let insertAt = 0;
 	while (insertAt < rest.length && !rest[insertAt].isEditable) insertAt++;
 	const parts = [...rest.slice(0, insertAt), ...moved, ...rest.slice(insertAt)];
 	core.state = { ...core.state, parts };
 	core.markChanged();
-	// HomeMovies milestone (ControllerHomeMovies.Update :368-389): a leg piece
+	// HomeMovies milestone: a leg piece
 	// moved to back (z-order) -> dialog 56 "movedLegsBack". Cursor-gated.
 	if (core.tutorialMachine) core.notifyTutorial({ type: "progress", key: "movedLegsBack" });
 }

@@ -1,34 +1,36 @@
 // Node-clean replay (de)serialization.
 //
-// Faithful port of ONLY the pure Replay <-> ByteArray encoding that lives in
-// src/General/Database.ts — extracted here exactly as robotSerialization.ts /
+// Derived from the pure Replay <-> ByteArray encoding of the original
+// IncrediBots 2 source (src/General/Database.ts) — extracted here exactly as robotSerialization.ts /
 // challengeSerialization.ts extract the robot / challenge paths, so the headless
 // GameCore can save/load replays WITHOUT importing the heavy Database.ts (which
 // pulls in ControllerGame / Gui / pixi through its dead network code and would
 // fail the check:core node-headless gate).
 //
 // Sources (Database.ts):
-//   - ExportReplay (:233-271)         — the base64 + replayLen/robotLen wrapper.
-//   - ImportReplay (:1244-1272)       — the inverse: uncompress, split, extract.
-//   - PutReplayIntoByteArray (:2161)  — the raw replay stream (camera / sync /
+//   - ExportReplay         — the base64 + replayLen/robotLen wrapper.
+//   - ImportReplay       — the inverse: uncompress, split, extract.
+//   - PutReplayIntoByteArray  — the raw replay stream (camera / sync /
 //                                       version / numFrames / keyPresses).
-//   - ExtractReplayFromByteArray (:2212) — the inverse stream reader.
-//   - WriteFloat/WriteInt/ReadFloat/ReadInt (:2293-2344) — the compact 2-byte
+//   - ExtractReplayFromByteArray — the inverse stream reader.
+//   - WriteFloat/WriteInt/ReadFloat/ReadInt — the compact 2-byte
 //     scalar codecs the replay stream uses (NOT ByteArray.writeInt/writeFloat).
-//   - Database.NormalizeAngle (:2346) — a LOCAL 10*PI normalizer, distinct from
+//   - Database.NormalizeAngle — a LOCAL 10*PI normalizer, distinct from
 //     Util.NormalizeAngle; used only for the angle-overflow branch.
 //
-// The byte format is IDENTICAL to the legacy game's replay export, so replays
-// exported from this stack load in the legacy game and vice-versa. Layout of
-// the export string (matching Database.ExportReplay):
+// REPLAY CODE FORMAT (base64 of a zlib-compressed big-endian stream):
 //
-//   base64( zlib-deflate(
-//     int replayDataLength,                 // ByteArray.writeInt (4 bytes, BE)
-//     int robotDataLength,                  // ByteArray.writeInt (4 bytes, BE)
-//     <replayDataLength bytes> = zlib-deflate(PutReplayIntoByteArray(replay)),
-//     <robotDataLength  bytes> = zlib-deflate(PutRobotIntoByteArray(robot)),
-//     UTF name, UTF desc, UTF robotID, int score, UTF challenge, int shared
-//   ))
+//   int32  replayDataLength
+//   int32  robotDataLength
+//   <replayDataLength bytes> = zlib(replay stream, see putReplayIntoByteArray)
+//   <robotDataLength  bytes> = zlib(robot body, see robotSerialization.ts)
+//   [UTF VERSION_PREFIX, UTF version+" ibre"]   optional header
+//   UTF name, UTF desc, UTF robotID, int32 score, UTF challenge, int32 exposure+2
+//
+// Extensions to the original IB2 replay stream (all optional on read):
+//   - trigger presses in the key-press list: (frame, key, -2, partIndex);
+//   - after the key-press terminator: the physics-engine number, then (engine 2
+//     only) the box2d3-wasm version string.
 //
 // Only ByteArray, Util, the Base64 codecs, and the pure replay ReplayData shape
 // are referenced — all node-clean (verified reachable by check-core-node.mjs).
@@ -40,7 +42,7 @@ import type { Part } from "../Parts/Part";
 import { SandboxSettings } from "../Game/SandboxSettings";
 import { decodeExposureInt, EXPO_PUBLIC_EDITABLE, type ExposureFlags } from "./exposure";
 import { sniffFileBytes, TYPE_TAG_REPLAY, VERSION_PREFIX, VERSION_STRING } from "./serializationVersion";
-import { decodeRobot, decodeRobotBlob, encodeRobot, readVersionedNameHeader, type DecodedRobot } from "./robotSerialization";
+import { decodeRobot, decodeRobotBlob, encodeRobot, readVersionedNameHeader, type CosmeticDefaults, type DecodedRobot } from "./robotSerialization";
 import { looksLikeIB3 } from "./ib3Import";
 import type { CameraMovement, KeyPress, ReplayData, ReplaySyncPoint, Vec2Like } from "./replay";
 
@@ -49,9 +51,9 @@ import type { CameraMovement, KeyPress, ReplayData, ReplaySyncPoint, Vec2Like } 
 // The replay stream does NOT use ByteArray.writeInt/writeFloat; it uses these
 // hand-rolled 2-byte codecs. writeByte on ByteArray truncates to a signed byte
 // (signedOverflow), which reproduces the integer truncation the legacy `i/128`
-// / `i/256` divisions relied on. Ported byte-for-byte.
+// / `i/256` divisions relied on.
 
-/** Database.NormalizeAngle (:2346-2350) — a LOCAL normalizer (NOT Util's). */
+/** Wrap an angle into the codec's range by multiples of 10*PI (NOT Util.NormalizeAngle). */
 function normalizeAngle(angle: number): number {
 	while (angle >= 32.8) angle -= 10 * Math.PI;
 	while (angle <= -32.7) angle += 10 * Math.PI;
@@ -112,7 +114,7 @@ function readInt(b: ByteArray): number {
 
 // --- Replay <-> ByteArray stream (Database.ts:2161-2291) -------------------
 //
-// Verbatim port of PutReplayIntoByteArray / ExtractReplayFromByteArray. The
+// Stream layout as in the original IB2 encoder (src/General/Database.ts). The
 // +Infinity camera sentinel (CameraMovement.x/y) survives because WriteFloat
 // stores +Infinity as (127,127) and ReadFloat maps (255,255) back to +Infinity.
 // The MIN_VALUE stream terminators (WriteInt -> (-1,-1)) survive likewise.
@@ -162,10 +164,9 @@ function putReplayIntoByteArray(replay: ReplayData, b: ByteArray): ByteArray {
 	for (let i = 0; i < replay.keyPresses.length; i++) {
 		writeInt(b, replay.keyPresses[i].frame);
 		writeInt(b, replay.keyPresses[i].key);
-		// TriggerPress (partIndex present): frame, key, sentinel -2, partIndex
-		// (Jaybit PutReplayIntoByteArray, Database.as:3111-3114). -2 can never be
-		// a frame number (frames are >= 0), so the reader's one-int lookahead
-		// disambiguates it from the next entry's frame.
+		// TriggerPress (partIndex present): frame, key, sentinel -2, partIndex.
+		// -2 can never be a frame number (frames are >= 0), so the reader's
+		// one-int lookahead disambiguates it from the next entry's frame.
 		if (replay.keyPresses[i].partIndex != null) {
 			writeInt(b, -2);
 			writeInt(b, replay.keyPresses[i].partIndex as number);
@@ -173,7 +174,7 @@ function putReplayIntoByteArray(replay: ReplayData, b: ByteArray): ByteArray {
 	}
 	writeInt(b, Number.MIN_VALUE);
 	// Physics-engine tag (P1.5b-2b), appended AFTER the keyPress MIN_VALUE
-	// terminator so it is optional/backward-compatible: legacy CE/Jaybit readers
+	// terminator so it is optional/backward-compatible: older readers
 	// stop at the terminator and ignore these trailing bytes, and old replays
 	// (which lack them) read back as engine 0 (see extractReplayFromByteArray).
 	// Written with the same compact 2-byte codec as the rest of the stream.
@@ -266,11 +267,10 @@ function extractReplayFromByteArray(data: ByteArray): ReplayData {
 	const version = String(data.readObject());
 	const numFrames = readInt(data);
 	const keyPresses: KeyPress[] = [];
-	// One-int-lookahead loop (Jaybit ExtractReplayFromByteArray,
-	// Database.as:1873-1905): after (frame, key) one more int is read — the -2
+	// One-int lookahead: after (frame, key) one more int is read — the -2
 	// sentinel marks a TriggerPress (consume partIndex); any other value is the
 	// NEXT entry's frame and is carried into the next iteration. Degrades to
-	// plain (frame, key) parsing on CE streams, which never contain -2.
+	// plain (frame, key) parsing on streams that never contain -2.
 	let lookahead = -2;
 	if (data.position !== data.length) {
 		// eslint-disable-next-line no-constant-condition
@@ -293,8 +293,7 @@ function extractReplayFromByteArray(data: ByteArray): ReplayData {
 		}
 	}
 	// Optional physics-engine tag (P1.5b-2b) written after the keyPress
-	// terminator. Present only on replays exported by this stack post-P1.5b;
-	// legacy CE/Jaybit replays end here, so absent -> engine 0 (classic 2.0.2).
+	// terminator. Older replays end here, so absent -> engine 0 (classic 2.0.2).
 	let physicsEngine = 0;
 	if (data.position !== data.length) physicsEngine = readInt(data);
 	// Optional box2d3-wasm version pin (E3-4), written after the engine tag by
@@ -304,12 +303,14 @@ function extractReplayFromByteArray(data: ByteArray): ReplayData {
 	return { cameraMovements, syncPoints, keyPresses, numFrames, version, physicsEngine, physicsEngineVersion };
 }
 
-// --- Public string API (matches Database.ExportReplay / ImportReplay) ------
+// --- Public string API -----------------------------------------------------
 
 /** A robot to bundle into the replay export (parts + sandbox settings). */
 export interface ReplayRobot {
 	parts: Part[];
 	settings?: SandboxSettings;
+	/** The exporting player's equipped cosmetics, baked into the bundled robot (see robotSerialization). */
+	cosmeticDefaults?: CosmeticDefaults;
 }
 
 /** The result of decoding a replay export string: the replay + its bundled robot. */
@@ -322,7 +323,7 @@ export interface DecodedReplay {
 	robotID: string;
 	score: number;
 	challenge: string;
-	/** The embedded "2.33.0.1 ibre"-style version string; null on legacy CE codes. */
+	/** The embedded "2.34.0.0 ibre"-style version string; null on headerless codes. */
 	version: string | null;
 	/** Decoded exposure (SaveWindow enum) — legacy codes map to public+editable. */
 	exposure: ExposureFlags;
@@ -337,14 +338,14 @@ export interface DecodedReplay {
 async function putRobotBytes(robot: ReplayRobot | undefined): Promise<ByteArray> {
 	const parts = robot ? robot.parts : [];
 	const settings = robot?.settings;
-	const str = await encodeRobot(parts, settings ?? new SandboxSettings(15.0, 1, 0, 0, 0));
+	const str = await encodeRobot(parts, settings ?? new SandboxSettings(15.0, 1, 0, 0, 0), "", "", undefined, robot?.cosmeticDefaults);
 	// encodeRobot returns base64(zlib(header + robotBytes)). Unwrap to raw robot
-	// bytes: the header is now the Jaybit prefix dance + name/desc + 3 ints.
+	// bytes: skip the version header + name/desc + 3 ints.
 	const decoder = new Base64Decoder();
 	decoder.decode(str);
 	const b = decoder.toByteArray();
 	await b.uncompress();
-	readVersionedNameHeader(b); // prefix/version/name (sentinel dance)
+	readVersionedNameHeader(b); // optional prefix/version, then name
 	b.readUTF(); // desc
 	b.readInt(); // shared
 	b.readInt(); // exposure
@@ -355,12 +356,12 @@ async function putRobotBytes(robot: ReplayRobot | undefined): Promise<ByteArray>
 	return out;
 }
 
-/** Replay export trailer metadata (Jaybit ExportReplay params). */
+/** Replay export trailer metadata. */
 export interface ReplayMeta {
 	name?: string;
 	desc?: string;
 	robotID?: string;
-	/** -1 for plain (non-score) exports, as Jaybit's caller passes. */
+	/** -1 for plain (non-score) exports. */
 	score?: number;
 	challenge?: string;
 	expo?: number;
@@ -368,16 +369,9 @@ export interface ReplayMeta {
 
 /**
  * Build the compressed replay export blob (= .ibre file bytes = the base64
- * payload of the text code). Byte layout is Jaybit's ExportReplay
- * (Database.as:1655-1695) — replay codes are DOUBLY compressed:
- *
- *   writeInt(len(deflate(replayBytes))); writeInt(len(deflate(robotBytes)))
- *   <deflate(PutReplayIntoByteArray(replay))>      // inner zlib!
- *   <deflate(PutRobotIntoByteArray(robot))>        // inner zlib!
- *   writeUTF(prefix); writeUTF(VERSION + " ibre")  // NEW in Jaybit (CE starts at name)
- *   writeUTF(name); writeUTF(desc); writeUTF(robotID)
- *   writeInt(score); writeUTF(challengeID); writeInt(expo + 2)
- *   compress()                                     // outer zlib
+ * payload of the text code). Note replay codes are DOUBLY compressed: the
+ * replay and robot sections are each deflated inside the outer deflate. Layout:
+ * see REPLAY CODE FORMAT at the top of this file.
  */
 async function buildReplayExportBytes(replay: ReplayData, robot: ReplayRobot | undefined, meta: ReplayMeta): Promise<ByteArray> {
 	const robotData = await putRobotBytes(robot);
@@ -410,7 +404,7 @@ async function buildReplayExportBytes(replay: ReplayData, robot: ReplayRobot | u
 }
 
 /**
- * Encode a ReplayData to the replay export string (Jaybit 2.33 format).
+ * Encode a ReplayData to the replay export string.
  * Optionally bundles a robot (parts + settings); with no robot an empty robot
  * is written, which still round-trips through decodeReplay.
  */
@@ -425,7 +419,7 @@ export async function encodeReplay(
 
 /**
  * Encode a ReplayData to .ibre FILE bytes — byte-identical to the
- * base64-decode of encodeReplay's string (files carry no extra framing, §3).
+ * base64-decode of encodeReplay's string (files carry no extra framing).
  */
 export async function exportReplayFile(
 	replay: ReplayData,
@@ -438,10 +432,9 @@ export async function exportReplayFile(
 
 /**
  * Decode a replay export string back into its ReplayData (and the bundled
- * robot). Mirrors Jaybit's Database.ImportReplay (:938-987): base64-decode,
- * zlib-uncompress, split by the leading replayLength/robotLength ints,
- * uncompress each half, extract, then read the trailer with the prefix
- * sentinel dance (tolerates BOTH legacy CE and Jaybit-prefixed trailers).
+ * robot): base64-decode, zlib-uncompress, split by the leading
+ * replayLength/robotLength ints, uncompress each half, extract, then read the
+ * trailer (with or without the version header).
  */
 export async function decodeReplay(replayStr: string): Promise<DecodedReplay> {
 	const decoder = new Base64Decoder();
@@ -452,10 +445,10 @@ export async function decodeReplay(replayStr: string): Promise<DecodedReplay> {
 }
 
 /**
- * True if a "replay" export CODE is actually an IB3 file (its stream starts with
- * a version UTF string + int type, not the IB2/Jaybit replayLength/robotLength
- * int pair). IB3 replays aren't playable here — the caller routes them to the
- * IB3/robot importer, which loads the bundled design and notes the recorded run
+ * True if a "replay" export CODE is actually an IncrediBots 3 save (its stream
+ * starts with a version UTF string + int kind, not our replayLength/robotLength
+ * int pair). The caller routes those to the IncrediBots 3 importer, which loads
+ * the bundled design and the recorded run
  * was discarded — so they don't get fed to the IB2 replay decoder (which would
  * read the version bytes as garbage section lengths and fail as "corrupt").
  */
@@ -468,7 +461,7 @@ export async function replayCodeIsIB3(replayStr: string): Promise<boolean> {
 	return looksLikeIB3(b);
 }
 
-/** True if replay FILE bytes (or a pasted code) are actually an IB3 file. */
+/** True if replay FILE bytes (or a pasted code) are actually an IncrediBots 3 save. */
 export async function replayFileIsIB3(bytes: ArrayBuffer | Uint8Array): Promise<boolean> {
 	const sniffed = sniffFileBytes(bytes);
 	if (sniffed.kind === "code") return replayCodeIsIB3(sniffed.code);
@@ -516,8 +509,7 @@ async function decodeReplayFromBytes(b: ByteArray): Promise<DecodedReplay> {
 	robotData.position = 0;
 	const robot = await extractBundledRobot(robotData);
 
-	// Trailer: prefix dance + name/desc/robotID/score/challenge/exposure
-	// (Database.as:964-985).
+	// Trailer: optional header + name/desc/robotID/score/challenge/exposure.
 	const { name, version } = readVersionedNameHeader(b);
 	const desc = b.readUTF();
 	const robotID = b.readUTF();
@@ -531,7 +523,7 @@ async function decodeReplayFromBytes(b: ByteArray): Promise<DecodedReplay> {
 /**
  * Decode a user .ibre FILE (or a text code pasted into a file): bytes starting
  * with "eN" are a base64 text code; anything else is the raw compressed blob
- * (Jaybit TryLoadingReplay :929-936 / LoadReplayFromFileBytes :433-485).
+ * (uncompress + the same stream reader).
  */
 export async function decodeReplayFile(bytes: ArrayBuffer | Uint8Array): Promise<DecodedReplay> {
 	const sniffed = sniffFileBytes(bytes);
@@ -556,7 +548,7 @@ export interface DecodedDemoReplay {
  * standalone zlib-compressed ByteArray: uncompress replay.dat and extract the
  * replay stream directly; uncompress robot.dat and ExtractRobotFromByteArray
  * directly (no export header). Node-clean (no pixi). `replayBlob` / `robotBlob`
- * are the raw asset bytes (fetch().arrayBuffer() in the browser, readFileSync in
+ * are the raw asset bytes (fetch.arrayBuffer in the browser, readFileSync in
  * tests).
  */
 export async function decodeDemoReplay(

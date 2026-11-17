@@ -1,10 +1,10 @@
-// Jaybit save-exposure enum + decode helper (node-clean, no deps).
+// save-exposure enum + decode helper (node-clean, no deps).
 //
-// SaveWindow.as:19-27 defines a 5-value exposure combo shown on every save.
+// SaveWindow.as defines a 5-value exposure combo shown on every save.
 // It is persisted as `expo + 2` in the header int CE used for allowEdit
-// (which was only ever 0/1): a loaded value > 1 is a Jaybit exposure
+// (which was only ever 0/1): a loaded value > 1 is a exposure
 // (subtract 2), a value <= 1 is a legacy allowEdit and maps to
-// public+editable (ImportRobot :3173-3185 and the challenge/replay twins).
+// public+editable (ImportRobot and the challenge/replay twins).
 
 export const EXPO_PUBLIC_UNEDITABLE = 0;
 export const EXPO_PUBLIC_EDITABLE = 1;
@@ -20,7 +20,7 @@ export interface ExposureFlags {
 }
 
 /**
- * Database.DetermineExposure (:666-750) collapsed to its flag mapping: values
+ * Database.DetermineExposure collapsed to its flag mapping: values
  * 0-3 map as named; ANY other value — which includes NOSHARE=4 — falls into
  * the final else: private + uneditable. ("public" only mattered for the dead
  * cloud sharing; "editable" gates the editor.)
@@ -41,9 +41,9 @@ export function determineExposure(expo: number): ExposureFlags {
 }
 
 /**
- * Decode the header "allowEdit" int of an import: > 1 is a Jaybit `expo + 2`;
+ * Decode the header "allowEdit" int of an import: > 1 is a `expo + 2`;
  * <= 1 is a legacy CE allowEdit and is ignored — legacy codes are always
- * public + editable (ImportRobot :3178-3185).
+ * public + editable.
  */
 export function decodeExposureInt(headerInt: number): ExposureFlags {
 	if (headerInt > 1) return determineExposure(headerInt - 2);

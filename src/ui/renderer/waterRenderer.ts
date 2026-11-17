@@ -1,33 +1,24 @@
-// Renderer-only water layer — the draw side of IB3's Control/WaterControl.as
-// (DrawWater/GetGPath :187-233 + b2BuoyancyController.GenerateGPath, ib3-
-// decompiled/scripts/Box2D/Dynamics/Controllers/b2BuoyancyController.as
-// :GenerateGPath). The physics lives in src/core/waterSystem.ts; this module
-// only reads GameState (sandbox.water settings + the live water surface
-// read-model) and paints the translucent quad.
+// Renderer-only water layer. The physics lives in src/core/waterSystem.ts and
+// src/core/physics/fluid.ts; this module only reads GameState (the sandbox
+// water settings + the live surface read-model) and paints a translucent fill
+// from the surface down to the bottom of the canvas.
 //
-// LAYERING: IB3 draws the water IN FRONT of the parts (SandboxControl.Init
-// :96-103 addChild order — sky, draw(parts), ground, waterControl, grid), so
-// submerged parts show through the translucent fill tinted by the water
-// colour. GameCanvas adds this view directly after the world Draw sprite
-// (above parts, below the marquee overlay) to match.
+// LAYERING: the water is drawn IN FRONT of the parts so submerged parts show
+// through the fill tinted by the water colour. GameCanvas adds this view
+// directly after the world Draw sprite (above parts, below the marquee overlay).
 //
-// Surface math (GenerateGPath, y-down world coords): the plane
-// dot((normalX, -1), p) = offset is the line worldY(x) = normalX*x - offset,
-// so with screenX = worldX*scale - drawXOff / screenY = worldY*scale - drawYOff:
-//   screenY(sx) = normalX * (sx + drawXOff) - offset*scale - drawYOff
-// (GenerateGPath's slope*(-x_offset) + (-offset*scale + y_offset) form, with
-// our drawOff = -legacy offset convention.) The quad fills from that line down
-// to the bottom of the canvas.
-//
-// DEVIATION (wave type): the shipped IB3 draws NO water at all when the wave
-// controller is active (WaterControl.GetGPath returns null for
-// b2WaveController). We instead sample the live wave profile from the
-// GameState.water read-model (surface height = -offset - Σ wave.valueAt(dx))
-// so wave water is visible; while editing, the static rect at `height` is
-// drawn (GetGPath's non-initted fallback branch).
+// Surface geometry (y-down world coords):
+// - tide / still water: the plane dot((normalX, -1), p) = offset is the line
+//   worldY(x) = normalX * x - offset. With screenX = worldX*scale - drawXOff and
+//   screenY = worldY*scale - drawYOff that is
+//     screenY(sx) = normalX * (sx + drawXOff) - offset*scale - drawYOff.
+// - wave train: the level surface raised by fluid.waveHeightAt (the same
+//   function the physics uses), sampled every WAVE_SAMPLE_PX across the canvas.
+// While editing (no live read-model) a level surface at water.height is drawn.
 
 import { Container, Graphics } from "pixi.js";
 import type { CameraState, WaterState, WaterSurfaceState } from "../../core";
+import { waveHeightAt } from "../../core/physics/fluid";
 
 /** Sample spacing (px) for the wave-profile polyline. */
 const WAVE_SAMPLE_PX = 8;
@@ -53,7 +44,6 @@ export class WaterRenderer {
 	update(camera: CameraState, canvasW: number, canvasH: number, water: WaterState, live: WaterSurfaceState | null): void {
 		const g = this.graphics;
 		g.clear();
-		// WaterControl.DrawWater :192 — nothing unless enabled with opacity > 0.
 		if (!water.enabled || water.opacity <= 0) return;
 
 		const scale = camera.scale;
@@ -64,53 +54,30 @@ export class WaterRenderer {
 		const alpha = Math.min(255, water.opacity) / 255;
 
 		if (live && live.waves.length > 0) {
-			// Wave type with live waves: sample the surface profile
-			// (DEVIATION — see file header).
-			g.moveTo(0, this.waveSurfaceY(0, offset, live, scale, drawXOff, drawYOff));
+			const surfaceY = (sx: number): number => {
+				const worldX = (sx + drawXOff) / scale;
+				const worldY = -(offset + waveHeightAt(live.waves, worldX));
+				return worldY * scale - drawYOff;
+			};
+			g.moveTo(0, surfaceY(0));
 			for (let sx = WAVE_SAMPLE_PX; sx <= canvasW + WAVE_SAMPLE_PX; sx += WAVE_SAMPLE_PX) {
 				const x = Math.min(sx, canvasW);
-				g.lineTo(x, this.waveSurfaceY(x, offset, live, scale, drawXOff, drawYOff));
+				g.lineTo(x, surfaceY(x));
 			}
-			g.lineTo(canvasW, canvasH);
-			g.lineTo(0, canvasH);
-			g.closePath();
-			g.fill({ color: water.color, alpha });
-			return;
+		} else {
+			let yLeft = normalX * drawXOff - offset * scale - drawYOff;
+			let yRight = normalX * (canvasW + drawXOff) - offset * scale - drawYOff;
+			// Surface entirely below the view: nothing to draw.
+			if (yLeft > canvasH && yRight > canvasH) return;
+			// Surface entirely above the view: the whole view is underwater.
+			if (yLeft < 0 && yRight < 0) yLeft = yRight = 0;
+			g.moveTo(0, yLeft);
+			g.lineTo(canvasW, yRight);
 		}
-
-		// Tide / static surface: GenerateGPath's clipped quad.
-		let y0 = normalX * (0 + drawXOff) - offset * scale - drawYOff;
-		let y1 = normalX * (canvasW + drawXOff) - offset * scale - drawYOff;
-		// Both ends below the canvas — no water visible (GenerateGPath :~146).
-		if (y0 > canvasH && y1 > canvasH) return;
-		// Both ends above the canvas — fully underwater view (:~150).
-		if (y0 < 0 && y1 < 0) {
-			y0 = 0;
-			y1 = 0;
-		}
-		g.moveTo(0, y0);
-		g.lineTo(canvasW, y1);
 		g.lineTo(canvasW, canvasH);
 		g.lineTo(0, canvasH);
 		g.closePath();
 		g.fill({ color: water.color, alpha });
-	}
-
-	/** Screen-y of the wave-perturbed surface at screen-x (see file header). */
-	private waveSurfaceY(sx: number, offset: number, live: WaterSurfaceState, scale: number, drawXOff: number, drawYOff: number): number {
-		const worldX = (sx + drawXOff) / scale;
-		// b2Wave.valueAt (b2Wave.as:44-50) summed over the live waves — matches
-		// b2WaveController.StepAndCheckForWave's height accumulation.
-		let value = 0;
-		for (const w of live.waves) {
-			const dx = worldX - w.x;
-			const half = w.width / 2;
-			if (dx <= -half || dx >= half) continue;
-			const fn = w.fn === "cos" ? Math.cos : Math.sin;
-			value += w.amplitude * fn((Math.PI / half) * dx) + (w.fn === "cos" ? w.amplitude : 0);
-		}
-		const worldY = -(offset + value);
-		return worldY * scale - drawYOff;
 	}
 
 	destroy(): void {
