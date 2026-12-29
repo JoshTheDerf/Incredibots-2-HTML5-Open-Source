@@ -26,7 +26,7 @@
     "@vitejs/plugin-vue": "^6.1.2",
     "box2d3-wasm": "^5.2.0",
     "iconv-lite": "^1.1.0",
-    "pinia": "^4.1.1",
+    "pinia": "^3.0.4",
     "pixi-viewport": "^7.1.1",
     "pixi.js": "^8.24.0",
     "tailwindcss": "^4.3.5",
