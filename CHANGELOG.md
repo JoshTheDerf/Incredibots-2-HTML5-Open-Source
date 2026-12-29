@@ -1,5 +1,9 @@
 # Botsmith changelog
 
+## [1.4.1] - 2026-12-28
+
+- Updated the parts the game is built from, with their latest fixes. Your robots, saves and replays work as before.
+
 ## [1.4.0] - 2026-10-06
 
 - New phone controls. While a robot runs, the arrow keys are a D-pad under your left thumb (you can slide between directions, diagonals included), and any other keys are buttons under your right thumb. Each one says what it does, like "Spin ⟳", "Extend" or "Fire", and you can hold several at once.

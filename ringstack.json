@@ -2,7 +2,7 @@
   "$schema": "https://ringstack.co/cli/ringstack.schema.json",
   "slug": "botsmith",
   "title": "Botsmith",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "tagline": "Build and control your own robots.",
   "description": "Botsmith is a physics sandbox where you bolt boxes, wheels and triangles together with motors, pistons and thrusters, and give each one a key. Press Play and you drive the robot yourself, with your keyboard or the on-screen buttons on a phone (expect it to fall apart the first few times). There are tutorial levels and challenges to work through, a Community gallery for sharing what you build, and your bots save to your RingStack account. It's based on the open-source IncrediBots 2.",
   "tags": [
