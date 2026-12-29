@@ -1018,7 +1018,7 @@ export class ByteArray {
     // if needed), not append at the end of the buffer.
     const bytes = encode(value, charset);
     this._expand(bytes.length);
-    bytes.copy(this.buffer, this._position);
+    this.buffer.set(bytes, this._position);
     this._position += bytes.length;
   }
 

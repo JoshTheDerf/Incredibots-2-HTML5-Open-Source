@@ -31,3 +31,5 @@ declare module "*lucideSubset.json" {
 	export default data;
 }
 
+
+declare module "*.css";
